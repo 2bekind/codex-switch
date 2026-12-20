@@ -8,7 +8,7 @@ Simple account switcher for Codex
 
 [![Latest release](https://img.shields.io/github/v/release/2bekind/codex-switch?style=flat-square&color=ffffff&labelColor=161616)](https://github.com/2bekind/codex-switch/releases/latest) ![Windows](https://img.shields.io/badge/Windows-x64%20%2F%20x86-ffffff?style=flat-square&labelColor=161616) ![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%2F%20Intel-ffffff?style=flat-square&labelColor=161616) [![Boosty](https://img.shields.io/badge/Boosty-support-F15F2C?style=flat-square&labelColor=161616)](https://boosty.to/swixhub)
 
-**[Windows x64](https://github.com/2bekind/codex-switch/releases/latest/download/Codex.Switch.exe)** · **[Windows x86](https://github.com/2bekind/codex-switch/releases/latest/download/Codex.Switch.x86.exe)** · **[macOS](https://github.com/2bekind/codex-switch/releases/latest/download/Codex.Switch.macOS.dmg)** · [All downloads](https://github.com/2bekind/codex-switch/releases/latest)
+**[Windows x64](https://github.com/2bekind/codex-switch/releases/latest/download/Codex.Switch.exe)** · **[Windows x86](https://github.com/2bekind/codex-switch/releases/latest/download/Codex.Switch.x86.exe)** · **[macOS](https://github.com/2bekind/codex-switch/releases/latest/download/Codex.Switch.macOS.dmg)** · [All downloads](https://github.com/2bekind/codex-switch/releases/latest) · [Telegram](https://t.me/swixdev)
 
 </div>
 
