@@ -87,11 +87,24 @@ Events are confirmed with fresh server data. The end of a billing period alone d
 
 Choose which notifications to receive in **Settings → System**, or turn them off entirely.
 
+## Source code
+
+- [Windows source](Source/) · [macOS source](macOS/)
+- [CPAL 1.0 license](LICENSE) for the application code. Original Codex Switch by swix.
+- The application icon is included as artwork, not as CPAL-covered code. Third-party assets retain their own terms: see the coolicons and Mind Atlas notices in each platform directory, and the dependency notices bundled by the build scripts.
+
+From a new checkout, build with PowerShell on Windows or Bash on macOS:
+
+- Windows: `powershell -File Source/build.ps1 -Architecture x64 -OutputDirectory build/windows-x64` (use `x86` and a different output directory for x86). Requires .NET Framework 4.8 and the build downloads the pinned WebView2 and Zstandard packages if they are not cached.
+- macOS: `bash macOS/build.sh` (requires Xcode command-line tools; creates a universal app).
+
+The current source snapshot adds visible author credit. Older release tags and their downloadable binaries are unchanged.
+
 ## Local data
 
 On Windows, saved sign-ins are encrypted with DPAPI and stored in `%LOCALAPPDATA%\CodexSwitch`. On Mac, saved sign-ins use the macOS Keychain; names, notes and cached avatars are stored in `~/Library/Application Support/Codex Switch`. Account profiles and limits are requested using each saved sign-in.
 
-Downloads contain no saved accounts, tokens or personal profile data. Source code is not published here.
+Downloads contain no saved accounts, tokens or personal profile data.
 
 ## Repository stats
 

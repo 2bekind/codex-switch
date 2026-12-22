@@ -1,0 +1,2679 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        color-scheme: dark;
+        --ink: #f5f5f6;
+        --soft: #aaa;
+        --subtle: #929292;
+        --menu: #111;
+        --stroke: #454545;
+        --row: #292929;
+        --field: #171717;
+        --field-focus: #202020;
+        --placeholder: #999;
+        --button: #fff;
+        --button-text: #000;
+        --selection: #484848;
+        --line: #ffffff17;
+        --surface: #141414;
+        accent-color: var(--button);
+        background: var(--surface);
+        color: var(--ink);
+        font:
+          13px -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          sans-serif;
+        margin: 0;
+        overflow: hidden;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      body.light {
+        color-scheme: light;
+        --ink: #171719;
+        --soft: #5f5f65;
+        --subtle: #626268;
+        --menu: #f7f7f9;
+        --stroke: #b8b8c0;
+        --row: #e3e3e8;
+        --field: #efeff2;
+        --field-focus: #e4e4e9;
+        --placeholder: #616167;
+        --button: #171719;
+        --button-text: #fff;
+        --selection: #d3d3d6;
+        --line: #0002;
+        --surface: #e9e9ed;
+      }
+      canvas {
+        width: 100vw;
+        height: 100vh;
+        cursor: grab;
+        touch-action: none;
+      }
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+        outline: none;
+        border: none;
+        background: none;
+        border-radius: 12px;
+        padding: 7px;
+        min-width: 0;
+      }
+      button {
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+      button:hover, button.on:not(.filter) {
+        background: var(--row);
+      }
+      button:focus-visible, #mix:focus-visible {
+        outline: 1px solid var(--soft);
+        outline-offset: -1px;
+      }
+      input:not([type='range']) {
+        background: var(--field);
+        padding: 8px 12px;
+        caret-color: var(--ink);
+        transition: background-color .15s;
+      }
+      input:not([type='range']):focus {
+        background: var(--field-focus);
+      }
+      input::placeholder {
+        color: var(--placeholder);
+      }
+      input::-webkit-search-cancel-button {
+        filter: grayscale(1);
+      }
+      ::selection {
+        background: var(--selection);
+        color: var(--ink);
+      }
+      svg {
+        width: 16px;
+        height: 16px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      #tools,
+      #view,
+      #bottom,
+      .row {
+        display: flex;
+        gap: 3px;
+        align-items: center;
+      }
+      #tools,
+      #view,
+      #bottom,
+      #panel,
+      #tip,
+      #progress {
+        position: fixed;
+      }
+      #loader {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        z-index: 3;
+        color: var(--ink);
+        pointer-events: none;
+      }
+      #molecule {
+        height: 126px;
+      }
+      .loading canvas {
+        pointer-events: none;
+      }
+      #status {
+        display: flex;
+        align-items: baseline;
+        font-size: 12px;
+        font-weight: 500;
+        height: 16px;
+      }
+      #amount:not(:empty) {
+        margin-left: 10px;
+        color: var(--soft);
+        font-variant-numeric: tabular-nums;
+      }
+      #track {
+        width: 156px;
+        height: 2px;
+        background: var(--row);
+        border-radius: 2px;
+        overflow: hidden;
+      }
+      #filled {
+        background: currentColor;
+        height: 100%;
+        transform-origin: left;
+        transform: scaleX(0);
+        transition: transform .16s linear;
+      }
+      .loading :is(#view,#tools,#bottom,#progress) {
+        visibility: hidden;
+      }
+      :is(#tools,#view,#shape) button {
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        padding: 6px;
+        background: none;
+        color: var(--soft);
+      }
+      :is(#tools,#view,#shape) button:hover {
+        background: var(--row);
+        color: var(--ink);
+      }
+      :is(#tools,#view,#shape) svg {
+        width: 19px;
+        height: 19px;
+      }
+      #tools, #view {
+        top: 0;
+      }
+      #tools {
+        left: 0;
+      }
+      #view {
+        right: 0;
+      }
+      body:not(.loading) :is(#tools,#view,#bottom) {
+        animation: enter .32s ease-out;
+      }
+      #bottom, #progress {
+        transition: opacity .13s ease-out;
+      }
+      .resizing :is(#bottom,#progress) {
+        opacity: 0;
+        transition-duration: .06s;
+      }
+      @keyframes enter {
+        from { opacity: 0 }
+      }
+      button {
+        transition: background-color .15s, color .15s;
+      }
+      #tools button.on,
+      [data-panel=search] #tools button:first-child,
+      :is([data-panel=filters],[data-panel=options],[data-panel=regions],[data-panel=license]) #tools button:nth-child(2),
+      :is([data-panel=groups],[data-panel=cluster]) #tools button:last-child {
+        background: var(--row);
+        color: var(--button);
+      }
+      #bottom {
+        bottom: 1px;
+        left: 0;
+        right: 0;
+        gap: 10px;
+        color: var(--soft);
+      }
+      #history {
+        position: relative;
+        display: flex;
+        flex: 1;
+        height: 30px;
+        align-items: center;
+      }
+      #activity {
+        width: calc(100% - 6px);
+        height: 22px;
+        margin-left: 3px;
+        stroke-width: 2.4;
+        stroke: var(--soft);
+        stroke-opacity: .32;
+      }
+      #activity use {
+        stroke: var(--ink);
+        stroke-opacity: .65;
+      }
+      #history:has(:focus-visible) #activity {
+        stroke-opacity: .5;
+      }
+      #history:has(:focus-visible) #activity use {
+        stroke-opacity: .85;
+      }
+      #shape {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+      #graph svg {
+        transform: rotate(90deg);
+      }
+      input[type='range'] {
+        appearance: none;
+        -webkit-appearance: none;
+        height: 26px;
+        margin: 0;
+        padding: 0;
+        cursor: pointer;
+        width: 76px;
+        background: transparent;
+      }
+      input[type='range']::-webkit-slider-runnable-track {
+        height: 3px;
+        border-radius: 2px;
+        background: color-mix(in srgb, var(--soft) 38%, transparent);
+      }
+      input[type='range']::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 10px;
+        height: 10px;
+        margin-top: -3.5px;
+        border-radius: 50%;
+        background: var(--ink);
+        box-shadow: 0 0 0 2px var(--surface);
+      }
+      #time {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      #time::-webkit-slider-runnable-track {
+        background: transparent;
+      }
+      #time::-webkit-slider-thumb {
+        border-radius: 2px;
+        width: 4px;
+        height: 22px;
+        margin-top: -9.5px;
+      }
+      #date {
+        flex: none;
+        width: 6.25em;
+        text-align: center;
+        white-space: nowrap;
+      }
+      #date:lang(ru) {
+        width: 7.75em;
+      }
+      #panel, #actions {
+        background: var(--menu);
+        border: 1px solid var(--stroke);
+        border-radius: 18px;
+        padding: 6px;
+        box-shadow: 0 6px 20px #0002;
+      }
+      #panel {
+        right: 0;
+        top: 36px;
+        width: min(264px, 90vw);
+        max-height: calc(100vh - 72px);
+        overflow: hidden auto;
+        animation: open .18s ease-out;
+      }
+      #panel.left {
+        left: 0;
+        right: auto;
+        padding-right: 0;
+        scrollbar-gutter: stable;
+        scroll-padding-top: 38px;
+      }
+      #panel.left > .row {
+        position: sticky;
+        top: -6px;
+        z-index: 1;
+        margin-top: -6px;
+        padding: 6px 0 0 12px;
+        min-height: 38px;
+        background: var(--menu);
+      }
+      #panel.left > .row strong {
+        font-size: 14px;
+        font-weight: 600;
+      }
+      #panel.left > .row button {
+        color: var(--soft);
+      }
+      #panel.left > .row button:hover {
+        color: var(--ink);
+      }
+      #panel.left > :is(h3, small, article), #panel.left > div > small {
+        margin-inline: 12px;
+      }
+      #panel.left button.entry {
+        padding: 7px 12px;
+        min-height: 36px;
+      }
+      #panel.left button.result {
+        padding-left: 26px;
+      }
+      #panel.left .result::before {
+        left: 12px;
+      }
+      #panel.left .excerpt {
+        font-weight: 400;
+      }
+      #panel.left button.filter {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .filter span {
+        color: var(--soft);
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        overflow: hidden;
+      }
+      .filter.on span {
+        color: var(--ink);
+        font-weight: 600;
+      }
+      #panel button.entry.on:not(.filter) {
+        background: var(--button);
+        color: var(--button-text);
+      }
+      #panel.left h3 {
+        color: var(--soft);
+        font-size: 12px;
+        font-weight: 500;
+      }
+      @keyframes open {
+        from {
+          opacity: 0;
+          transform: translateY(-5px);
+        }
+      }
+      #tip {
+        top: 50%;
+        width: 30%;
+        transform: translateY(-50%);
+        pointer-events: none;
+        animation: enter .16s ease-out;
+      }
+      #tip[data-side=left] {
+        left: 4px;
+      }
+      #tip[data-side=right] {
+        right: 4px;
+      }
+      body:has(#tip[data-side=left]:not([hidden])) #scene {
+        --preview-edge: to right;
+      }
+      body:has(#tip[data-side=right]:not([hidden])) #scene {
+        --preview-edge: to left;
+      }
+      body:has(#tip:not([hidden])) #scene {
+        --preview-mask: linear-gradient(var(--preview-edge), #0001 18%, #0003 29%, black 47%);
+        -webkit-mask-image: var(--preview-mask);
+        mask-image: var(--preview-mask);
+      }
+      .identity {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-size: 13px;
+      }
+      .identity b {
+        font-weight: 600;
+      }
+      .identity time {
+        font-size: 12px;
+        color: var(--soft);
+        white-space: nowrap;
+        margin-right: auto;
+      }
+      .identity i {
+        width: 7px;
+        height: 7px;
+        flex: none;
+        border-radius: 50%;
+        background: var(--tint);
+        margin: 0 2px;
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--tint) 13%, transparent);
+      }
+      .excerpt {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        line-height: 1.42;
+        overflow-wrap: anywhere;
+        overflow: hidden;
+        font-weight: 500;
+      }
+      #tip .excerpt {
+        margin-top: 11px;
+        font-size: 14px;
+        line-height: 1.47;
+        font-weight: 400;
+        -webkit-line-clamp: 3;
+      }
+      @media (min-height: 420px) {
+        #tip {
+          width: min(390px, 76%);
+          top: auto;
+          bottom: 56px;
+          left: 4px;
+          transform: none;
+        }
+        #tip .excerpt {
+          margin-top: 7px;
+          -webkit-line-clamp: 2;
+        }
+        body:has(#tip:not([hidden])) #scene {
+          --preview-mask: linear-gradient(to top, #0001 84px, #0002 124px, black 205px);
+        }
+      }
+      .context {
+        display: flex;
+        gap: 7px;
+        align-items: baseline;
+        color: var(--soft);
+        font-size: 12px;
+      }
+      .context > *, .summary .row > span {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+      }
+      .topic {
+        max-width: 68%;
+        font-weight: 500;
+        flex-shrink: 0;
+        padding: 0;
+        display: block;
+      }
+      button.topic:hover {
+        color: var(--ink);
+        background: none;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .project::before {
+        content: '/';
+        margin-right: 7px;
+        opacity: .58;
+      }
+      :is([data-panel=detail],[data-panel=edit]) #view {
+        left: 107px;
+        right: auto;
+      }
+      :is([data-panel=detail],[data-panel=edit]) canvas {
+        -webkit-mask-image: linear-gradient(90deg, black 32%, transparent 52%);
+        mask-image: linear-gradient(90deg, black 32%, transparent 52%);
+      }
+      :is([data-panel=detail],[data-panel=edit]) #panel {
+        top: 0;
+        bottom: 42px;
+        margin: auto 0;
+        width: 47%;
+        height: fit-content;
+        max-height: calc(100vh - 44px);
+        background: none;
+        box-shadow: none;
+        border: none;
+        border-radius: 0;
+        padding: 0;
+      }
+      [data-panel=detail] #panel {
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      #panel .identity {
+        height: 32px;
+        flex: none;
+      }
+      .identity button {
+        padding: 6px;
+        border-radius: 50%;
+        color: var(--soft);
+      }
+      .identity button:hover, #reading + .foot button:hover {
+        color: var(--ink);
+      }
+      .identity button + button {
+        margin-left: -6px;
+      }
+      .identity .marked {
+        color: var(--tint);
+        display: flex;
+        align-items: center;
+      }
+      #reading {
+        margin: 8px 0 12px;
+        padding: 0 9px 0 1px;
+        overflow-y: auto;
+        overflow-wrap: anywhere;
+      }
+      #reading.more-below {
+        -webkit-mask-image: linear-gradient(black calc(100% - 18px), transparent);
+        mask-image: linear-gradient(black calc(100% - 18px), transparent);
+      }
+      #reading article {
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.48;
+        font-weight: 400;
+      }
+      #reading h3 {
+        margin: 0 0 6px;
+        font-size: 15px;
+        font-weight: 600;
+      }
+      #reading .context {
+        margin-top: 10px;
+      }
+      #reading .value {
+        margin: 2px 0 10px;
+        user-select: text;
+        -webkit-user-select: text;
+      }
+      .foot {
+        display: flex;
+        flex: none;
+        gap: 8px;
+        justify-content: space-between;
+        border-top: 1px solid var(--line);
+        padding: 7px 0 0;
+      }
+      .foot button {
+        border-radius: 8px;
+        padding: 4px 3px;
+        font-size: 12px;
+        color: var(--soft);
+        font-weight: 500;
+      }
+      .foot button:hover {
+        background: none;
+      }
+      .foot svg {
+        height: 14px;
+        width: 14px;
+      }
+      .foot .mini {
+        display: inline-flex;
+        padding-left: 2px;
+        gap: 0;
+        margin-right: 1px;
+      }
+      .mini i {
+        display: inline-block;
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--node);
+        margin-left: -2px;
+        border: 1px solid var(--surface);
+      }
+      #actions {
+        position: fixed;
+        min-width: 158px;
+        animation: open .15s ease-out;
+        z-index: 4;
+      }
+      #actions button {
+        width: 100%;
+        justify-content: flex-start;
+        font-weight: 400;
+        font-size: 13px;
+        padding: 8px 10px;
+        gap: 10px;
+      }
+      #actions svg {
+        color: var(--soft);
+      }
+      @media (min-height: 420px) {
+        :is([data-panel=detail],[data-panel=edit]) #view {
+          right: 0;
+          left: auto;
+        }
+        :is([data-panel=detail],[data-panel=edit]) #panel {
+          top: 51px;
+          bottom: 56px;
+          max-height: calc(100vh - 110px);
+        }
+        #reading {
+          margin: 14px 0 18px;
+        }
+        .foot {
+          padding-top: 12px;
+        }
+      }
+      .tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin: 10px 0;
+      }
+      .tags span {
+        padding: 3px 6px;
+        background: var(--row);
+        border-radius: 6px;
+        font-size: 11px;
+      }
+      #panel .result {
+        position: relative;
+        padding-left: 17px;
+      }
+      .result::before {
+        position: absolute;
+        top: 13px;
+        left: 3px;
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--tint);
+      }
+      .summary .row {
+        justify-content: space-between;
+        line-height: 18px;
+      }
+      .summary small {
+        margin: 0;
+      }
+      .summary .meter, .summary .share {
+        display: block;
+        height: 2px;
+        border-radius: 1px;
+      }
+      .summary .meter {
+        margin-top: 5px;
+        background: var(--line);
+      }
+      .summary .share {
+        background: var(--button);
+        opacity: .68;
+      }
+      @media (max-height: 300px) {
+        #panel.left button.entry:not(.result) {
+          min-height: 30px;
+          padding-block: 4px;
+          line-height: 17px;
+        }
+        #panel.left h3 {
+          line-height: 16px;
+          margin-block: 5px 3px;
+        }
+      }
+      #progress {
+        left: 4px;
+        bottom: 36px;
+        color: var(--soft);
+        font-size: 11px;
+        pointer-events: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *, body:not(.loading) :is(#tools,#view,#bottom), #panel, #tip, #actions, #filled {
+          transition: none;
+          animation: none;
+        }
+      }
+      #panel button.entry {
+        text-align: left;
+        justify-content: flex-start;
+        width: 100%;
+        display: block;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+      #panel input {
+        width: 100%;
+        margin: 4px 0;
+      }
+      #panel.left input {
+        width: calc(100% - 8px);
+        margin-inline: 4px;
+      }
+      #panel h3 {
+        margin: 8px 0 4px;
+        font-size: 13px;
+        overflow-wrap: anywhere;
+      }
+      small,
+      #date {
+        color: var(--soft);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+      }
+      small {
+        display: block;
+        overflow-wrap: anywhere;
+        margin-top: 3px;
+      }
+      strong {
+        flex: 1;
+        overflow-wrap: anywhere;
+      }
+      article {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        line-height: 1.45;
+        user-select: text;
+        -webkit-user-select: text;
+        margin: 10px 0;
+      }
+      ::-webkit-scrollbar {
+        width: 12px;
+        background: transparent;
+      }
+      ::-webkit-scrollbar-button {
+        display: none;
+      }
+      #panel.left::-webkit-scrollbar-track {
+        margin: 38px 0 10px;
+      }
+      ::-webkit-scrollbar-thumb {
+        min-height: 28px;
+        border: solid transparent;
+        border-width: 2px 2px 2px 4px;
+        border-radius: 8px;
+        background: var(--subtle) padding-box;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background-color: var(--soft);
+      }
+      ::-webkit-scrollbar-thumb:active {
+        background-color: var(--ink);
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body class="loading">
+    <div id="loader">
+      <div id="molecule" aria-hidden="true"></div>
+      <div id="status"><span id="stage"></span><span id="amount"></span></div>
+      <div id="track" hidden><div id="filled"></div></div>
+    </div>
+    <canvas id="scene"></canvas>
+    <div id="tools"></div>
+    <div id="view"></div>
+    <div id="bottom">
+      <div id="history">
+        <svg id="activity" viewBox="0 0 300 24" preserveAspectRatio="none" aria-hidden="true">
+          <defs><clipPath id="past"><rect id="elapsed" width="300" height="24" /></clipPath></defs>
+          <path id="bars" />
+          <use href="#bars" clip-path="url(#past)" />
+        </svg>
+        <input id="time" type="range" min="0" max="1000" value="1000" />
+      </div>
+      <span id="date"></span>
+      <div id="shape">
+        <button id="brain"></button>
+        <input id="mix" type="range" min="0" max="100" value="0" />
+        <button id="graph"></button>
+      </div>
+    </div>
+    <div id="progress" role="status"></div>
+    <div id="panel" hidden></div>
+    <div id="actions" hidden></div>
+    <div id="tip" role="tooltip" hidden></div>
+    <script id="analysis" type="text/plain">
+      const topics = [
+        [
+          'Игры',
+          'Games',
+          /godot|unity|roblox|gameplay|игр[ауые]|гейм|\.gd\b|\.tscn|персонаж|шутер|уровн|геймплей|квест|quest|мультиплеер/gi
+        ],
+        [
+          'Дизайн',
+          'Design',
+          /figma|ui\b|ux\b|икон|шрифт|дизайн|стил[ья]|цвет|макет|анимац|interface|интерфейс|логотип|обои/gi
+        ],
+        [
+          'Графика и видео',
+          'Graphics & video',
+          /blender|render|модел[ьи]|рендер|davinci|монтаж|ролик|видео|video|3d|3д|текстур|mesh|shader|шейдер/gi
+        ],
+        ['Звук', 'Audio', /звук|голос|аудио|микрофон|audio|sound|microphone|музык|наушник/gi],
+        [
+          'Приложения',
+          'Apps',
+          /electron|приложени|swift|wpf|macos|windows|tauri|android|iphone|ios\b|\.exe\b|\.xaml|установ|сборк/gi
+        ],
+        ['Веб', 'Web', /сайт|браузер|веб|html|css|react|vue|chrome|website|cloudflare|frontend|javascript/gi],
+        [
+          'Разработка',
+          'Development',
+          /python|github|rust|код[аеу]|программ|скрипт|git\b|build|тест|api\b|ошибк|typescript|debug|логик|репозитор/gi
+        ],
+        [
+          'Помощники',
+          'Assistants',
+          /codex|chatgpt|openai|prompt|промпт|модел[ьи]|агент|памят|истори[ию]|llm|нейросет/gi
+        ]
+      ]
+      function words(s) {
+        return [
+          ...new Set(
+            (s.toLowerCase().match(/[\p{L}\d_+-]+(?:\.[a-z0-9]+)?/gu) || []).filter(
+              (w) =>
+                w.length >= 3 &&
+                !/^(что|как|тут|это|для|или|уже|мне|его|она|так|все|всё|там|был|без|при|вот|нужно|только|чтобы|если|есть|сделай|пока|было|the|and|this|that|with|for|from|you|can|not|but|are|https|users|documents|проверил|проверю|сейчас|после|можно|будет|\d+)$/.test(
+                  w
+                )
+            )
+          )
+        ].slice(0, 180)
+      }
+      function classify(text, ru) {
+        let best = 0,
+          t = ''
+        for (let [a, b, re] of topics) {
+          const n = (text.match(re) || []).length
+          if (n > best) {
+            best = n
+            t = ru ? a : b
+          }
+        }
+        return t
+      }
+      const files = new Map()
+      function embeddings(rows) {
+        const vectors = new Map()
+        for (let r of rows) {
+          let context = r.chat || r.project
+          let n = 0
+          for (let c of context) n = (Math.imul(n, 31) + c.charCodeAt(0)) >>> 0
+          for (let t of r.tags) {
+            if (!vectors.has(t)) vectors.set(t, new Map())
+            let v = vectors.get(t)
+            v.set(n, (v.get(n) || 0) + 1)
+          }
+        }
+        let index = Object.create(null)
+        for (let [word, v] of vectors) {
+          if (v.size < 2 || v.size > 75) continue
+          let norm = 0,
+            a = []
+          for (let [n, w] of v) {
+            let weight = 1 + Math.log(w)
+            norm += weight * weight
+            a.push(n, weight)
+          }
+          for (let i = 1; i < a.length; i += 2) a[i] /= Math.sqrt(norm)
+          index[word] = a
+        }
+        return index
+      }
+      self.onmessage = ({ data: d }) => {
+        if (d.cache) {
+          let { owner, rows } = d.cache
+          let last = ''
+          files.set(
+            d.key,
+            rows.map(({ text, date, kind, n, chat, project, identity }) => {
+              project = project || d.cache.project
+              chat = chat || d.cache.chat
+              const name = project.split(/[\\/]/).filter(Boolean).pop() || 'Codex'
+              if (kind === 'user' && /^# Files mentioned by the user:/i.test(text)) {
+                const header = /^## My request(?: for Codex)?:[ \t]*/im.exec(text)
+                if (header) {
+                  text = text.slice(header.index + header[0].length).trim().replace(/^(?:…\s*\n\s*)+/, '')
+                  if (!/[^…\s]/.test(text)) text = ''
+                }
+              }
+              let terms = words(text),
+                topic = classify(text, d.ru)
+              if (kind === 'user') last = topic
+              return {
+                id: d.key + ':' + (identity || n),
+                text: text || (d.ru ? 'Вложение' : 'Attachment'),
+                date: Date.parse(date) || Date.parse(d.modified),
+                kind,
+                project,
+                name,
+                owner,
+                chat,
+                modified: d.modified,
+                source: d.source,
+                topic: topic || last || name,
+                terms
+              }
+            })
+          )
+        } else if (d.keys) {
+          for (let key of files.keys()) if (!d.keys.includes(key)) files.delete(key)
+          const rows = Array.from(files.values())
+            .flat()
+            .sort((a, b) => a.date - b.date)
+          let freq = new Map()
+          for (let r of rows) for (let w of r.terms) freq.set(w, (freq.get(w) || 0) + 1)
+          for (let r of rows) {
+            const score = (w) =>
+              (w.includes('.') ? 10 : 0) + Math.log((1 + rows.length) / freq.get(w)) * (freq.get(w) > 1 ? 1 : 0.42)
+            r.tags = r.terms
+              .slice()
+              .sort((a, b) => score(b) - score(a))
+              .slice(0, 12)
+          }
+          postMessage({ rows: rows.map(({ terms, ...rest }) => rest), vectors: embeddings(rows), errors: d.errors })
+        }
+      }
+    </script>
+    <script>
+      'use strict'
+      const $ = (id) => document.getElementById(id),
+        canvas = $('scene'),
+        panel = $('panel'),
+        tip = $('tip'),
+        time = $('time'),
+        mix = $('mix'),
+        progress = $('progress')
+      let ru = false,
+        light = false,
+        edits = {},
+        accounts = {},
+        rows = [],
+        visible = [],
+        groups = new Map(),
+        edges = [],
+        selected = null,
+        links = [],
+        filters = {},
+        query = '',
+        mode = '',
+        ready = false,
+        playing = false,
+        full = false,
+        partial = 0,
+        from = 0,
+        to = 0,
+        until = 0
+      let vectors = {},
+        worker,
+        started = 0,
+        frames = 0,
+        fps = 0,
+        lastFPS = 0
+      const L = (a, b) => (ru ? a : b),
+        send = (s) =>
+          window.chrome?.webview
+            ? chrome.webview.postMessage(s)
+            : window.webkit?.messageHandlers.mind.postMessage(s)
+      const icons = {
+        search: 'M15 15L21 21M10 17C6.13401 17 3 13.866 3 10C3 6.13401 6.13401 3 10 3C13.866 3 17 6.13401 17 10C17 13.866 13.866 17 10 17Z',
+        filter: 'M14 15H21M3 15H5M5 15C5 16.3807 6.11929 17.5 7.5 17.5C8.88071 17.5 10 16.3807 10 15C10 13.6193 8.88071 12.5 7.5 12.5C6.11929 12.5 5 13.6193 5 15ZM20 9H21M3 9H10M16.5 11.5C15.1193 11.5 14 10.3807 14 9C14 7.61929 15.1193 6.5 16.5 6.5C17.8807 6.5 19 7.61929 19 9C19 10.3807 17.8807 11.5 16.5 11.5Z',
+        book: 'M12 9.7998V19.9998M12 9.7998C12 8.11965 12 7.27992 12.327 6.63818C12.6146 6.0737 13.0732 5.6146 13.6377 5.32698C14.2794 5 15.1196 5 16.7998 5H19.3998C19.9599 5 20.2401 5 20.454 5.10899C20.6422 5.20487 20.7948 5.35774 20.8906 5.5459C20.9996 5.75981 21 6.04004 21 6.6001V15.4001C21 15.9601 20.9996 16.2398 20.8906 16.4537C20.7948 16.6419 20.6425 16.7952 20.4543 16.8911C20.2406 17 19.961 17 19.402 17H16.5693C15.6301 17 15.1597 17 14.7334 17.1295C14.356 17.2441 14.0057 17.4317 13.701 17.6821C13.3568 17.965 13.096 18.3557 12.575 19.1372L12 19.9998M12 9.7998C12 8.11965 11.9998 7.27992 11.6729 6.63818C11.3852 6.0737 10.9263 5.6146 10.3618 5.32698C9.72004 5 8.87977 5 7.19961 5H4.59961C4.03956 5 3.75981 5 3.5459 5.10899C3.35774 5.20487 3.20487 5.35774 3.10899 5.5459C3 5.75981 3 6.04004 3 6.6001V15.4001C3 15.9601 3 16.2398 3.10899 16.4537C3.20487 16.6419 3.35774 16.7952 3.5459 16.8911C3.7596 17 4.03901 17 4.59797 17H7.43073C8.36994 17 8.83942 17 9.26569 17.1295C9.64306 17.2441 9.99512 17.4317 10.2998 17.6821C10.6426 17.9638 10.9017 18.3526 11.4185 19.1277L12 19.9998',
+        reset: 'M10 16H5V21M14 8H19V3M4.58301 9.0034C5.14369 7.61566 6.08244 6.41304 7.29255 5.53223C8.50266 4.65141 9.93686 4.12752 11.4298 4.02051C12.9227 3.9135 14.4147 4.2274 15.7381 4.92661C17.0615 5.62582 18.1612 6.68254 18.9141 7.97612M19.4176 14.9971C18.8569 16.3848 17.9181 17.5874 16.708 18.4682C15.4979 19.3491 14.0652 19.8723 12.5723 19.9793C11.0794 20.0863 9.58606 19.7725 8.2627 19.0732C6.93933 18.374 5.83882 17.3175 5.08594 16.0239',
+        full: 'M10 19H5V14M14 5H19V10',
+        small: 'M5 14H10V19M19 10H14V5',
+        back: 'M15 19L8 12L15 5',
+        more: 'M17 12C17 12.5523 17.4477 13 18 13C18.5523 13 19 12.5523 19 12C19 11.4477 18.5523 11 18 11C17.4477 11 17 11.4477 17 12ZM11 12C11 12.5523 11.4477 13 12 13C12.5523 13 13 12.5523 13 12C13 11.4477 12.5523 11 12 11C11.4477 11 11 11.4477 11 12ZM5 12C5 12.5523 5.44772 13 6 13C6.55228 13 7 12.5523 7 12C7 11.4477 6.55228 11 6 11C5.44772 11 5 11.4477 5 12Z',
+        info: 'M12 11V16M12 21C7.02944 21 3 16.9706 3 12C3 7.02944 7.02944 3 12 3C16.9706 3 21 7.02944 21 12C21 16.9706 16.9706 21 12 21ZM12.0498 8V8.1L11.9502 8.1002V8H12.0498Z',
+        arrow: 'M18.3646 5.63623H11.2939M18.3646 5.63623L18.3643 12.7073M18.3646 5.63623L5.63672 18.3642',
+        close: 'M18 18L12 12M12 12L6 6M12 12L18 6M12 12L6 18',
+        pin: 'M6 7.2002V16.6854C6 18.0464 6 18.7268 6.20412 19.1433C6.58245 19.9151 7.41157 20.3588 8.26367 20.2454C8.7234 20.1842 9.28964 19.8067 10.4221 19.0518L10.4248 19.0499C10.8737 18.7507 11.0981 18.6011 11.333 18.5181C11.7642 18.3656 12.2348 18.3656 12.666 18.5181C12.9013 18.6012 13.1266 18.7515 13.5773 19.0519C14.7098 19.8069 15.2767 20.1841 15.7364 20.2452C16.5885 20.3586 17.4176 19.9151 17.7959 19.1433C18 18.7269 18 18.0462 18 16.6854V7.19691C18 6.07899 18 5.5192 17.7822 5.0918C17.5905 4.71547 17.2837 4.40973 16.9074 4.21799C16.4796 4 15.9203 4 14.8002 4H9.2002C8.08009 4 7.51962 4 7.0918 4.21799C6.71547 4.40973 6.40973 4.71547 6.21799 5.0918C6 5.51962 6 6.08009 6 7.2002Z',
+        edit: 'M12 8.00012L4 16.0001V20.0001L8 20.0001L16 12.0001M12 8.00012L14.8686 5.13146L14.8704 5.12976C15.2652 4.73488 15.463 4.53709 15.691 4.46301C15.8919 4.39775 16.1082 4.39775 16.3091 4.46301C16.5369 4.53704 16.7345 4.7346 17.1288 5.12892L18.8686 6.86872C19.2646 7.26474 19.4627 7.46284 19.5369 7.69117C19.6022 7.89201 19.6021 8.10835 19.5369 8.3092C19.4628 8.53736 19.265 8.73516 18.8695 9.13061L18.8686 9.13146L16 12.0001M12 8.00012L16 12.0001',
+        hide: 'M3.99989 4L19.9999 20M16.4999 16.7559C15.1473 17.4845 13.6185 17.9999 11.9999 17.9999C8.46924 17.9999 5.36624 15.5478 3.5868 13.7788C3.1171 13.3119 2.88229 13.0784 2.7328 12.6201C2.62619 12.2933 2.62616 11.7066 2.7328 11.3797C2.88233 10.9215 3.11763 10.6875 3.58827 10.2197C4.48515 9.32821 5.71801 8.26359 7.17219 7.42676M19.4999 14.6335C19.8329 14.3405 20.138 14.0523 20.4117 13.7803L20.4146 13.7772C20.8832 13.3114 21.1182 13.0779 21.2674 12.6206C21.374 12.2938 21.3738 11.7068 21.2672 11.38C21.1178 10.9219 20.8827 10.6877 20.4133 10.2211C18.6338 8.45208 15.5305 6 11.9999 6C11.6624 6 11.3288 6.02241 10.9999 6.06448M13.3228 13.5C12.9702 13.8112 12.5071 14 11.9999 14C10.8953 14 9.99989 13.1046 9.99989 12C9.99989 11.4605 10.2135 10.9711 10.5608 10.6113',
+        graph: 'M18 9V15M9 13.5L15 16.5M15 7.5L9 10.5M18 21C16.3431 21 15 19.6569 15 18C15 16.3431 16.3431 15 18 15C19.6569 15 21 16.3431 21 18C21 19.6569 19.6569 21 18 21ZM6 15C4.34315 15 3 13.6569 3 12C3 10.3431 4.34315 9 6 9C7.65685 9 9 10.3431 9 12C9 13.6569 7.65685 15 6 15ZM18 9C16.3431 9 15 7.65685 15 6C15 4.34315 16.3431 3 18 3C19.6569 3 21 4.34315 21 6C21 7.65685 19.6569 9 18 9Z',
+        brain: 'M12 6a4 4 0 0 0-8 1q-5 5 0 9a4 4 0 0 0 8 2V6a4 4 0 0 1 8 1q5 5 0 9a4 4 0 0 1-8 2M4 7l3 2m13-2-3 2M4 16l3-2m13 2-3-2'
+      }
+      const iconNotice = 'Coolicons · Kryston Schwarze\nhttps://github.com/krystonschwarze/coolicons\nCC BY 4.0 · https://creativecommons.org/licenses/by/4.0/\nAdjusted size and color. Adapted Share Android for the graph.'
+      function icon(el, key, title) {
+        el.innerHTML = '<svg viewBox="0 0 24 24"><path d="' + icons[key] + '"/></svg>'
+        el.title = title
+        el.setAttribute('aria-label', title)
+      }
+      function el(parent, tag, text, cls) {
+        let a = document.createElement(tag)
+        if (cls) a.className = cls
+        if (text != null) a.textContent = text
+        parent.append(a)
+        return a
+      }
+      function button(parent, key, label, fn, on = false) {
+        let b = el(parent, 'button')
+        if (key) icon(b, key, label)
+        else {
+          b.textContent = label
+          b.className = 'entry'
+        }
+        b.onclick = fn
+        b.classList.toggle('on', !!on)
+        return b
+      }
+      function date(d) {
+        return new Date(d).toLocaleDateString(ru ? 'ru-RU' : 'en-GB', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric'
+        })
+      }
+      const kind = (k) => ({ user: L('Вы', 'You'), assistant: 'Codex', memory: L('Память', 'Memory') })[k]
+      const sources = () => [L('Чаты', 'Chats'), L('Архив', 'Archive'), L('Память', 'Memory')]
+      const account = (r) =>
+        accounts[r.owner] ||
+        (r.owner === '?' ? L('Без привязки', 'Unassigned') : L('Архив ', 'Archive ') + r.owner.slice(0, 5))
+      const opt = (r) => edits[r.id] || {},
+        title = (r) =>
+          opt(r).title ||
+          r.text
+            .replace(/[#*_\x60]/g, '')
+            .trim()
+            .slice(0, 78)
+      const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
+      const loader = $('loader')
+      let cloud, strands, loadingSince
+      function loading(label, done, total) {
+        const counted = total > 0 && Number.isFinite(done)
+        const amount = counted ? done + ' / ' + total : ''
+        if (ready || !document.body.classList.contains('loading')) {
+          progress.textContent = label + (amount ? ' ' + amount : '')
+          return
+        }
+        $('stage').textContent = label
+        $('amount').textContent = amount
+        if (counted) {
+          $('track').hidden = false
+          $('filled').style.transform = 'scaleX(' + Math.min(1, done / total) + ')'
+        }
+      }
+      function finishLoading() {
+        if (!document.body.classList.contains('loading')) return
+        document.body.classList.remove('loading')
+        const end = () => {
+          loader.hidden = true
+          loader.getAnimations().forEach((a) => a.cancel())
+        }
+        if (!ready && cloud) {
+          releaseCloud()
+          gl.clear(gl.COLOR_BUFFER_BIT)
+        }
+        if (reduceMotion.matches) end()
+        else loader.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(.91)' }], {
+          duration: 190, easing: 'ease-out', fill: 'forwards'
+        }).onfinish = end
+      }
+      function expand() {
+        full = !full
+        send(full ? 'full' : 'small')
+        toolbar()
+      }
+      let resizeTimer, bufferHeight = 0
+      function resizing() {
+        if (reduceMotion.matches || !ready) return
+        if (!bufferHeight) {
+          bufferHeight = 624
+          canvas.style.minHeight = bufferHeight + 'px'
+          document.body.classList.add('resizing')
+        }
+        clearTimeout(resizeTimer)
+        resizeTimer = setTimeout(() => {
+          bufferHeight = 0
+          canvas.style.minHeight = ''
+          document.body.classList.remove('resizing')
+        }, 75)
+      }
+      function toolbar() {
+        canvas.setAttribute(
+          'aria-label',
+          L('Вращение · Shift + мышь для перемещения · Пробел — пуск или пауза', 'Rotate · Shift + drag to pan · Space to play or pause')
+        )
+        canvas.setAttribute('aria-keyshortcuts', 'Space')
+        let a = $('tools'),
+          b = $('view')
+        a.replaceChildren()
+        b.replaceChildren()
+        button(a, 'search', L('Поиск', 'Search'), () => toggle('search'), query)
+        button(
+          a,
+          'filter',
+          L('Фильтры и источники', 'Filters and sources'),
+          () => toggle('filters'),
+          Object.keys(filters).length || edits.mask
+        )
+        button(a, 'book', L('Сводки', 'Summaries'), () => toggle('groups'))
+        button(b, 'reset', L('Вернуть камеру', 'Reset camera'), restoreCamera)
+        button(
+          b,
+          full ? 'small' : 'full',
+          full ? L('Свернуть', 'Collapse') : L('Развернуть', 'Expand'),
+          expand
+        )
+        icon($('brain'), 'brain', L('Мозг', 'Brain'))
+        icon($('graph'), 'graph', L('Граф', 'Graph'))
+        mix.title = L('Мозг — граф', 'Brain — graph')
+        time.title = L('История · Пробел — пуск или пауза', 'Timeline · Space to play or pause')
+        time.setAttribute('aria-keyshortcuts', 'Space')
+        time.setAttribute('aria-label', time.title)
+        mix.setAttribute('aria-label', mix.title)
+      }
+      function receive(d) {
+        if (d.init) {
+          if (!canvas.getContext('webgl')) {
+            finishLoading()
+            progress.textContent = d.ru ? 'WebGL недоступен' : 'WebGL unavailable'
+            return
+          }
+          if (window.chrome?.webview) {
+            let width
+            const fit = () => {
+              if (width !== innerWidth) send('width:' + (width = innerWidth))
+            }
+            window.addEventListener('resize', fit)
+            fit()
+          }
+          ;({ ru, light, edits, accounts, atlasNotice } = d)
+          loadAnatomy(d.anatomyData)
+          document.body.classList.toggle('light', light)
+          toolbar()
+          loading(L('Подготовка индекса', 'Preparing index'))
+          document.documentElement.lang = ru ? 'ru' : 'en'
+          worker = new Worker(
+            URL.createObjectURL(new Blob([$('analysis').textContent], { type: 'text/javascript' }))
+          )
+          worker.onmessage = ({ data }) => {
+            let old = new Map(rows.map((r) => [r.id, r]))
+            vectors = data.vectors
+            rows = data.rows
+            partial = data.errors
+            let now = performance.now()
+            if (!ready) started = lastFPS = now
+            for (let r of rows) {
+              let previous = old.get(r.id)
+              r.born = previous ? 0 : now
+              r.pos = previous?.pos
+              r.placed = previous?.placed
+              r.region = previous?.region
+              if (previous?.project === r.project) {
+                r.local = previous.local
+                r.free = previous.free
+                r.layoutKey = previous.layoutKey
+              }
+            }
+            ready = true
+            organize()
+            finishLoading()
+          }
+          worker.onerror = () => receive({ failed: true })
+          send('scan:' + (edits.mask || 0))
+        } else if (typeof d.expanded === 'boolean') {
+          if (full !== d.expanded) {
+            full = d.expanded
+            toolbar()
+          }
+        } else if (d.cache || d.keys) {
+          if (d.cache) loading(L('Индексация', 'Indexing'), d.done, d.total)
+          else loading(L('Группировка записей', 'Grouping entries'))
+          worker.postMessage({ ...d, ru })
+        } else {
+          finishLoading()
+          progress.textContent = d.chatFailed
+            ? L('Чат недоступен', 'Chat unavailable')
+            : d.saveFailed
+              ? L('Изменения не сохранены', 'Changes not saved')
+              : L('Ошибка индекса', 'Index error')
+        }
+      }
+      window.receive = receive
+      window.chrome?.webview?.addEventListener('message', (e) => receive(e.data))
+      function organize() {
+        for (let r of rows) {
+          r.group = opt(r).group || r.topic
+          r.labels = opt(r).tags || r.tags
+          r.lower = [r.text, r.name, r.group, title(r), ...r.labels].join(' ').toLowerCase()
+        }
+        let active = rows.filter((r) => !opt(r).hide && !(edits.mask & (1 << r.source)))
+        from = active[0]?.date || Date.now()
+        to = active.at(-1)?.date || from
+        layout(active)
+        apply()
+        if (selected) {
+          let r = visible.find((x) => x.id === selected.id)
+          if (r && mode === 'detail') {
+            let scroll = $('reading')?.scrollTop || 0
+            select(r, section)
+            $('reading').scrollTop = scroll
+          } else if (!r) closePanel()
+        } else if (mode === 'groups') summaries()
+        else if (mode === 'search' && document.activeElement?.tagName !== 'INPUT') search()
+        else if (mode === 'cluster' && clusterKey) cluster(...clusterKey)
+      }
+      let timeline = [],
+        segmentDates = [],
+        currentCount = 0
+      function semantic(q) {
+        let contexts = new Map(),
+          best = []
+        for (let word of q.split(/\s+/)) {
+          let v = Object.hasOwn(vectors, word) ? vectors[word] : []
+          for (let i = 0; i < v.length; i += 2) contexts.set(v[i], (contexts.get(v[i]) || 0) + v[i + 1])
+        }
+        if (contexts.size) {
+          let norm = Math.sqrt([...contexts.values()].reduce((s, w) => s + w * w, 0))
+          for (let [word, v] of Object.entries(vectors)) {
+            let score = 0
+            for (let i = 0; i < v.length; i += 2) score += v[i + 1] * (contexts.get(v[i]) || 0)
+            if (score / norm > 0.69 && !q.includes(word)) best.push([word, score / norm])
+          }
+        }
+        return new Set(
+          best
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 10)
+            .map((p) => p[0])
+        )
+      }
+      function activityBars() {
+        const bins = new Uint32Array(75)
+        for (let r of timeline) bins[Math.min(74, Math.floor(75 * (r.date - from) / (to - from || 1)))]++
+        const peak = Math.max(1, ...bins)
+        let path = ''
+        bins.forEach((value, i) => {
+          const half = value ? 1 + 10 * Math.sqrt(value / peak) : .65
+          path += 'M' + (i * 4 + 2) + ' ' + (12 - half).toFixed(2) + 'V' + (12 + half).toFixed(2)
+        })
+        $('bars').setAttribute('d', path)
+      }
+      function seek() {
+        hideTip()
+        $('elapsed').setAttribute('width', time.value * .3)
+        until = from + ((to - from) * time.value) / 1000
+        $('date').textContent = ready && rows.length ? date(until) : ''
+        time.setAttribute('aria-valuetext', $('date').textContent)
+        let lo = 0,
+          hi = timeline.length
+        while (lo < hi) {
+          let mid = (lo + hi) >> 1
+          if (timeline[mid].date <= until) lo = mid + 1
+          else hi = mid
+        }
+        currentCount = lo
+        visible = timeline.slice(0, lo)
+        if (playing || time.value != 1000) progress.textContent = String(lo)
+        else if (!partial)
+          progress.textContent =
+            query || Object.keys(filters).length ? String(lo) : lo ? '' : L('Нет записей', 'No entries')
+      }
+      function apply() {
+        let q = query.toLowerCase().trim(),
+          parts = q.split(/\s+/).filter(Boolean)
+        let base = rows.filter(
+          (r) =>
+            !opt(r).hide &&
+            !(edits.mask & (1 << r.source)) &&
+            Object.entries(filters).every(([k, v]) =>
+              k === 'pin'
+                ? opt(r).pin
+                : k === 'since'
+                  ? r.date >= v
+                  : k === 'before'
+                    ? r.date < v
+                    : r[k] === v
+            )
+        )
+        if (q) {
+          const topics = new Map(),
+            terms = new Map(),
+            similar = semantic(q)
+          for (let r of base) {
+            r.hit = r.lower.includes(q) || parts.every((w) => r.lower.includes(w))
+            if (r.hit) {
+              topics.set(r.group, 1 + (topics.get(r.group) || 0))
+              for (let w of r.labels) terms.set(w, 1 + (terms.get(w) || 0))
+            }
+          }
+          let best = [...topics].sort((a, b) => b[1] - a[1])[0]
+          let related = new Set(
+            [...terms]
+              .filter(([w, n]) => n >= 2 && !q.includes(w))
+              .sort((a, b) => b[1] - a[1])
+              .slice(0, 12)
+              .map((x) => x[0])
+          )
+          base = base.filter(
+            (r) =>
+              r.hit ||
+              r.labels.some((w) => similar.has(w)) ||
+              (best && r.group === best[0] && r.labels.filter((w) => related.has(w)).length >= 2)
+          )
+        }
+        timeline = base
+        activityBars()
+        seek()
+        groups = new Map()
+        for (let r of timeline) {
+          if (!groups.has(r.group)) groups.set(r.group, [])
+          groups.get(r.group).push(r)
+        }
+        connect()
+        progress.textContent = !ready
+          ? progress.textContent
+          : partial
+            ? L('Неполная история', 'Partial history')
+            : !visible.length
+              ? L('Нет записей', 'No entries')
+              : q || Object.keys(filters).length
+                ? String(visible.length)
+                : ''
+        upload()
+      }
+      function reason(a, b) {
+        let out = []
+        if (a.chat && a.chat === b.chat) out.push(L('Один чат', 'Same chat'))
+        if (a.project && a.project === b.project && a.project !== 'Codex') out.push(a.name)
+        if (a.group === b.group) out.push(a.group)
+        return out.concat(a.labels.filter((w) => b.labels.includes(w)).slice(0, 4))
+      }
+      function connect() {
+        let recent = new Map()
+        edges = []
+        for (let r of timeline) {
+          let keys = [
+            r.chat && 'c' + r.chat,
+            r.project && r.project !== 'Codex' && 'p' + r.project,
+            ...r.labels.slice(0, 5).map((w) => 't' + w),
+            'g' + r.group
+          ].filter(Boolean)
+          let near = [...new Set(keys.map((k) => recent.get(k)).filter(Boolean))]
+          near.sort((a, b) => dist(r.pos, a.pos) - dist(r.pos, b.pos))
+          for (let a of near.slice(0, 2)) edges.push([a, r])
+          for (let k of keys) recent.set(k, r)
+        }
+      }
+      function related(r) {
+        return visible
+          .filter((a) => a !== r)
+          .map((a) => {
+            let same = a.labels.filter((t) => r.labels.includes(t))
+            let weight =
+              (a.chat && a.chat === r.chat ? 4 : 0) +
+              (a.project === r.project && a.project !== 'Codex' && a.project ? 2 : 0) +
+              (a.group === r.group ? 2 : 0) +
+              same.reduce((n, t) => n + (t.includes('.') ? 6 : 2), 0)
+            return { a, score: weight ? weight + 1 / (1 + Math.abs(a.date - r.date) / 60000) : 0 }
+          })
+          .filter((x) => x.score)
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 14)
+          .map((x) => x.a)
+      }
+
+      const actions = $('actions')
+      const moreText = new ResizeObserver((entries) => {
+        for (const { target } of entries) showOverflow(target)
+      })
+      function showOverflow(box) {
+        box.classList.toggle('more-below', box.scrollHeight - box.clientHeight - box.scrollTop > 3)
+      }
+      function dismissActions() {
+        actions.hidden = true
+        actions.replaceChildren()
+        $('more')?.setAttribute('aria-expanded', 'false')
+      }
+      window.addEventListener('pointerdown', (event) => {
+        if (!actions.hidden && !actions.contains(event.target) && !$('more')?.contains(event.target))
+          dismissActions()
+      })
+      window.addEventListener('resize', dismissActions)
+      function closePanel() {
+        moreText.disconnect()
+        dismissActions()
+        hideTip()
+        panel.hidden = true
+        document.body.dataset.panel = mode = ''
+        if (selected) {
+          selected = null
+          links = []
+          target.center = [0, 0, 0]
+          target.zoom = 1
+          upload()
+        }
+      }
+      function openPanel(key, label, left = false) {
+        moreText.disconnect()
+        dismissActions()
+        if (playing) {
+          playing = false
+          toolbar()
+        }
+        hideTip()
+        document.body.dataset.panel = mode = key
+        panel.hidden = false
+        panel.className = left ? 'left' : ''
+        panel.replaceChildren()
+        panel.style.removeProperty('--tint')
+        if (key === 'detail') return
+        let h = el(panel, 'div', null, 'row')
+        el(h, 'strong', label)
+        button(h, 'close', L('Закрыть', 'Close'), closePanel)
+        panel.scrollTop = 0
+      }
+      function toggle(k) {
+        if (mode === k) {
+          closePanel()
+          return
+        }
+        closePanel()
+        ;({ groups: summaries, filters: filterPanel, search })[k]()
+      }
+      function colorOf(r) {
+        const id = mix.value > 50 ? 1 + hash(r.group) % 7 : r.region
+        return '#' + regions[id || 0][light ? 3 : 2].toString(16).padStart(6, '0')
+      }
+      function identity(parent, r) {
+        parent.style.setProperty('--tint', colorOf(r))
+        let header = el(parent, 'div', null, 'identity')
+        el(header, 'i')
+        el(header, 'b', kind(r.kind))
+        el(header, 'time', date(r.date))
+        return header
+      }
+      function context(parent, r) {
+        const bar = el(parent, 'div', null, 'context')
+        let topic = el(bar, 'button', r.group, 'topic')
+        topic.onclick = () => cluster('group', r.group)
+        topic.title = L('Раскрыть тему', 'Explore topic')
+        if (r.name && r.name !== r.group && r.name !== '…') el(bar, 'span', r.name, 'project')
+      }
+      function entry(p, r, desc) {
+        let b = button(p, null, '', () => select(r))
+        b.classList.add('result')
+        b.style.setProperty('--tint', colorOf(r))
+        el(b, 'span', (opt(r).pin ? '★ ' : '') + title(r), 'excerpt')
+        el(b, 'small', desc || kind(r.kind) + ' · ' + date(r.date) + ' · ' + r.group)
+        return b
+      }
+      let section = 0
+      function select(r, page = 0) {
+        playing = false
+        toolbar()
+        selected = r
+        links = related(r)
+        target.zoom = 2.15
+        target.center = position(r)
+        target.dx = target.dy = 0
+        velocity = [0, 0]
+        openPanel('detail')
+        const box = el(panel, 'div')
+        box.id = 'reading'
+        box.onscroll = () => showOverflow(box)
+        moreText.observe(box)
+        function menu(event) {
+          if (!actions.hidden) return dismissActions()
+          const trigger = event.currentTarget
+          trigger.setAttribute('aria-expanded', 'true')
+          for (let [key, label, fn] of [
+            ['pin', opt(r).pin ? L('Открепить', 'Unpin') : L('Закрепить', 'Pin'), () => change(r, { pin: !opt(r).pin })],
+            ['edit', L('Изменить', 'Edit'), () => edit(r)],
+            ['info', L('Сведения', 'Details'), () => read(2)],
+            ['hide', L('Скрыть', 'Hide'), () => change(r, { hide: true })]
+          ]) button(actions, key, label, () => {
+            dismissActions()
+            fn()
+          }).append(label)
+          const rect = trigger.getBoundingClientRect()
+          actions.hidden = false
+          actions.style.top = Math.min(innerHeight - actions.offsetHeight - 4, rect.bottom + 5) + 'px'
+          actions.style.right = innerWidth - rect.right + 'px'
+          if (event.detail === 0) actions.firstChild.focus()
+        }
+        function read(n) {
+          section = n
+          panel.replaceChildren()
+          let head
+          if (n === 0) {
+            head = identity(panel, r)
+            if (opt(r).pin) icon(el(head, 'span', null, 'marked'), 'pin', L('Закреплено', 'Pinned'))
+            const more = button(head, 'more', L('Ещё', 'More'), menu)
+            more.id = 'more'
+            more.setAttribute('aria-expanded', 'false')
+            more.setAttribute('aria-controls', 'actions')
+          } else {
+            head = el(panel, 'div', null, 'identity')
+            button(head, 'back', L('К записи', 'Back to entry'), () => read(0))
+            el(head, 'strong', n === 1 ? L('Связи', 'Connections') : L('Сведения', 'Details'))
+          }
+          button(head, 'close', L('Закрыть', 'Close'), closePanel)
+          panel.append(box)
+          box.replaceChildren()
+          box.scrollTop = 0
+          requestAnimationFrame(() => { if (box.isConnected) showOverflow(box) })
+          if (n === 0) {
+            if (opt(r).title) el(box, 'h3', opt(r).title)
+            el(box, 'article', r.text)
+            context(box, r)
+            if (!links.length && !r.chat) return
+            const foot = el(panel, 'div', null, 'foot')
+            if (links.length) {
+              const jump = el(foot, 'button')
+              jump.id = 'related'
+              const mini = el(jump, 'span', null, 'mini')
+              for (let a of links.slice(0, 4))
+                el(mini, 'i').style.setProperty('--node', colorOf(a))
+              const count = links.length
+              const word = count === 1 ? L('связь', 'link') : L(count < 5 ? 'связи' : 'связей', 'links')
+              jump.append(count + ' ' + word)
+              jump.onclick = () => read(1)
+            }
+            if (r.chat) {
+              const open = button(foot, 'arrow', L('Открыть в Codex', 'Open in Codex'), () => send('chat:' + r.chat))
+              open.prepend(L('К чату', 'Open chat'))
+            }
+          } else if (n === 1) {
+            for (let a of links) entry(box, a, reason(r, a).join(' · '))
+          } else {
+            for (const [label, value] of [
+              [L('Проект', 'Project'), r.project],
+              [L('Аккаунт', 'Account'), account(r)],
+              [L('Источник', 'Source'), sources()[r.source]],
+              [L('Изменён', 'Updated'), date(r.modified)]
+            ]) {
+              el(box, 'small', label)
+              el(box, 'div', value, 'value')
+            }
+            const tags = el(box, 'div', null, 'tags')
+            for (const tag of r.labels) el(tags, 'span', tag)
+          }
+        }
+        read(page)
+        upload()
+      }
+      function save() {
+        send('save:' + JSON.stringify(edits))
+      }
+      function change(r, values) {
+        edits[r.id] = { ...opt(r), ...values }
+        save()
+        organize()
+      }
+      function input(p, label, value = '') {
+        let i = el(p, 'input')
+        i.placeholder = label
+        i.value = value
+        i.autocomplete = 'off'
+        i.spellcheck = false
+        i.setAttribute('aria-label', label)
+        return i
+      }
+      function edit(r) {
+        openPanel('edit', L('Изменить', 'Edit'))
+        let t = input(panel, L('Заголовок', 'Title'), title(r)),
+          g = input(panel, L('Группа', 'Group'), r.group),
+          tags = input(
+            panel,
+            L('Теги через запятую', 'Comma-separated tags'),
+            (opt(r).tags || r.tags).join(', ')
+          )
+        button(
+          panel,
+          null,
+          L('Сохранить', 'Save'),
+          () => {
+            if (
+              /api[_ -]?key|password|passwd|парол|секрет|authorization|cookie|bearer|(?:sk|ghp|github_pat|xox[baprs])[-_]|[a-z0-9_+/=-]{32,}/i.test(
+                [t.value, g.value, tags.value].join(' ')
+              )
+            ) {
+              el(panel, 'small', L('Уберите конфиденциальные данные', 'Remove sensitive data'))
+              return
+            }
+            mode = 'detail'
+            change(r, {
+              title: t.value.trim(),
+              group: g.value.trim(),
+              tags: tags.value
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean)
+            })
+          },
+          true
+        )
+      }
+      function list(p, items) {
+        let n = 0
+        function more() {
+          for (let r of items.slice(n, n + 25)) entry(p, r)
+          n += 25
+          if (n < items.length) {
+            let b = button(p, null, L('Ещё', 'More'), () => {
+              b.remove()
+              more()
+            })
+          }
+        }
+        more()
+      }
+      function search() {
+        openPanel('search', L('Поиск', 'Search'), true)
+        let i = input(panel, L('Текст или тема', 'Text or topic'), query),
+          box = el(panel, 'div'),
+          timer
+        function show() {
+          box.replaceChildren()
+          let items = visible.slice().reverse()
+          if (query) items.sort((a, b) => Number(b.hit) - Number(a.hit))
+          el(box, 'small', L('Найдено · ', 'Results · ') + items.length)
+          list(box, items)
+        }
+        i.type = 'search'
+        i.oninput = () => {
+          clearTimeout(timer)
+          timer = setTimeout(() => {
+            if (!i.isConnected) return
+            query = i.value
+            apply()
+            show()
+            toolbar()
+          }, 125)
+        }
+        show()
+        i.focus()
+      }
+      function filterPanel() {
+        openPanel('filters', L('Фильтры', 'Filters'), true)
+        function set(k, v) {
+          if (v === undefined) delete filters[k]
+          else filters[k] = v
+          apply()
+          toolbar()
+          filterPanel()
+        }
+        for (let [key, label, fmt] of [
+          ['source', L('Источник', 'Source'), (r) => sources()[r.source]],
+          ['group', L('Темы', 'Topics'), (r) => r.group],
+          ['project', L('Проекты', 'Projects'), (r) => r.project],
+          ['owner', L('Аккаунты', 'Accounts'), account],
+          ['kind', L('Тип', 'Type'), (r) => kind(r.kind)]
+        ]) {
+          const options = new Map(
+            rows.filter((r) => !opt(r).hide && !(edits.mask & (1 << r.source))).map((r) => [r[key], fmt(r)])
+          )
+          const all = L('Все', 'All')
+          const row = button(panel, null, label, () => {
+            openPanel('options', label, true)
+            button(panel, null, all, () => set(key), !(key in filters))
+            for (let [value, name] of options)
+              button(panel, null, name || '—', () => set(key, value), filters[key] === value)
+          }, key in filters)
+          row.classList.add('filter')
+          el(row, 'span', key in filters ? options.get(filters[key]) || '—' : all)
+        }
+        for (let [k, label] of [
+          ['since', L('От', 'From')],
+          ['before', L('До', 'Through')]
+        ]) {
+          el(panel, 'small', label)
+          let i = input(panel, label)
+          i.type = 'date'
+          if (filters[k]) {
+            let d = new Date(filters[k])
+            i.valueAsNumber = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() - (k === 'before' ? 1 : 0))
+          }
+          i.onchange = () => {
+            let d = new Date(i.value + 'T00:00:00')
+            if (k === 'before') d.setDate(d.getDate() + 1)
+            set(k, i.value ? d.getTime() : undefined)
+          }
+        }
+        button(
+          panel,
+          null,
+          L('Закреплённые', 'Pinned'),
+          () => set('pin', filters.pin ? undefined : true),
+          filters.pin
+        )
+        button(panel, null, L('Сбросить фильтры', 'Clear filters'), () => {
+          filters = {}
+          query = ''
+          time.value = 1000
+          apply()
+          toolbar()
+          filterPanel()
+        })
+        el(panel, 'h3', L('Индексировать', 'Index sources'))
+        sources().forEach((label, i) =>
+          button(panel, null, (edits.mask & (1 << i) ? '○  ' : '✓  ') + label, () => {
+            edits.mask = (edits.mask || 0) ^ (1 << i)
+            save()
+            send('scan:' + edits.mask)
+            organize()
+            filterPanel()
+            toolbar()
+          })
+        )
+        button(panel, null, L('Цвета областей мозга', 'Brain region colors'), regionPanel)
+        const license = L('Атлас мозга · лицензия', 'Brain atlas · License')
+        button(panel, null, license, () => {
+          openPanel('license', license, true)
+          el(panel, 'article', atlasNotice + '\n\n' + iconNotice)
+        })
+        const hidden = rows.filter((r) => opt(r).hide && !(edits.mask & (1 << r.source)))
+        if (hidden.length) el(panel, 'h3', L('Вернуть скрытые', 'Restore hidden'))
+        for (let r of hidden)
+          button(panel, null, title(r), () => {
+            change(r, { hide: false })
+            filterPanel()
+          })
+      }
+      const regions = [
+        ['Другие структуры', 'Other structures', 0xbec5d2, 0x585f72],
+        ['Лобная доля', 'Frontal lobe', 0x39dfcc, 0x007e73],
+        ['Теменная доля', 'Parietal lobe', 0xb797ff, 0x7244bd],
+        ['Височная доля', 'Temporal lobe', 0x63acff, 0x1d63ab],
+        ['Затылочная доля', 'Occipital lobe', 0xff807b, 0xbb3b42],
+        ['Мозжечок', 'Cerebellum', 0xee85cd, 0xad357f],
+        ['Сенсомоторная кора', 'Sensorimotor cortex', 0x93e599, 0x368039],
+        ['Ствол мозга', 'Brainstem', 0xffca83, 0x9f601c]
+      ]
+      let focusRegion = -1
+      function regionPanel() {
+        openPanel('regions', L('Области мозга', 'Brain regions'), true)
+        focusRegion = -1
+        mix.value = 0
+        el(panel, 'small', L(
+          'Выберите область, чтобы выделить её. Цвет показывает анатомию атласа. Расположение записей условное.',
+          'Select a region to highlight it. Colors show atlas anatomy. Record locations are illustrative.'
+        ))
+        for (const i of [1, 6, 2, 3, 4, 5, 7, 0]) {
+          const region = regions[i]
+          const b = button(panel, null, '', () => {
+            focusRegion = focusRegion === i ? -1 : i
+            for (const row of panel.querySelectorAll('.entry')) row.classList.toggle('on', row === b && focusRegion === i)
+          })
+          const dot = el(b, 'span', '●  ')
+          dot.style.color = '#' + region[light ? 3 : 2].toString(16).padStart(6, '0')
+          b.append(document.createTextNode(L(region[0], region[1])))
+        }
+        el(panel, 'small', L('В свободном графе цвета обозначают темы.', 'In graph view, colors represent topics.'))
+      }
+      function summaries() {
+        openPanel('groups', L('Сводки', 'Summaries'), true)
+        for (let [k, label] of [
+          ['group', L('Темы', 'Topics')],
+          ['project', L('Проекты', 'Projects')]
+        ]) {
+          el(panel, 'h3', label)
+          let counts = new Map()
+          for (let r of visible) counts.set(r[k], 1 + (counts.get(r[k]) || 0))
+          for (let [name, n] of [...counts].sort((a, b) => b[1] - a[1]))
+          {
+            const row = button(panel, null, '', () => cluster(k, name))
+            row.classList.add('summary')
+            const line = el(row, 'span', null, 'row')
+            el(line, 'span', name || '—')
+            el(line, 'small', n)
+            const bar = el(el(row, 'span', null, 'meter'), 'span', null, 'share')
+            bar.style.width = (100 * n / visible.length) + '%'
+          }
+        }
+      }
+      let clusterKey
+      function cluster(k, name) {
+        clusterKey = [k, name]
+        closePanel()
+        filters[k] = name
+        mix.value = 100
+        apply()
+        toolbar()
+        openPanel('cluster', name, true)
+        let freq = new Map()
+        for (let r of visible) for (let w of r.labels) freq.set(w, 1 + (freq.get(w) || 0))
+        el(
+          panel,
+          'small',
+          [...freq]
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 6)
+            .map((x) => x[0])
+            .join(' · ')
+        )
+        for (let [key, label] of [
+          ['user', L('Задачи', 'Tasks')],
+          ['assistant', L('Ответы и решения', 'Answers & decisions')],
+          ['memory', L('Память', 'Memory')]
+        ]) {
+          let items = visible.filter((r) => r.kind === key).reverse()
+          if (!items.length) continue
+          el(panel, 'h3', label)
+          let chosen = new Set(),
+            rank = []
+          for (let r of items) {
+            let sentences = r.text
+              .split(/[\n]+|[.!?]\s+/)
+              .filter((t) => t.length > 16 && !t.includes('…') && !t.startsWith('#'))
+            let top = sentences
+              .slice(0, 8)
+              .map((t) => [
+                t,
+                r.labels.reduce(
+                  (s, w) => s + (t.toLowerCase().includes(w) ? Math.log(1 + freq.get(w)) : 0),
+                  0
+                ) +
+                  (/решил|исправил|добавил|готово|работает|fixed|implemented|verified|added/i.test(t) ? 3 : 0)
+              ])
+              .sort((a, b) => b[1] - a[1])[0]
+            if (!top) top = [title(r), 0]
+            rank.push({
+              r,
+              t: top[0],
+              score: top[1] + (opt(r).pin ? 100 : 0) + 4 * exp((r.date - to) / 2592000000)
+            })
+          }
+          for (let { r, t } of rank.sort((a, b) => b.score - a.score)) {
+            if (chosen.has(t)) continue
+            chosen.add(t)
+            let b = button(panel, null, t.length > 175 ? t.slice(0, 172) + '…' : t, () => select(r))
+            el(b, 'small', date(r.date) + ' · ' + r.name + ' ↗')
+            if (chosen.size === 3) break
+          }
+        }
+        button(panel, null, L('Все записи', 'All entries'), search)
+        button(panel, null, L('Вернуться', 'Back'), () => {
+          delete filters[k]
+          mix.value = 0
+          apply()
+          toolbar()
+          summaries()
+        })
+      }
+      function restoreCamera() {
+        closePanel()
+        Object.assign(target, home())
+        velocity = [0, 0]
+      }
+      function reset() {
+        restoreCamera()
+        mix.value = 0
+        filters = {}
+        query = ''
+        time.value = 1000
+        playing = false
+        apply()
+        toolbar()
+      }
+      let playedAt = 0
+      function togglePlayback() {
+        if (+time.value === 1000) time.value = 0
+        playing = !playing
+        playedAt = performance.now()
+        if (playing) {
+          if (mode) closePanel()
+          seek()
+        }
+      }
+      time.oninput = () => {
+        playing = false
+        if (mode) closePanel()
+        seek()
+        toolbar()
+      }
+      $('brain').onclick = () => morph(0)
+      $('graph').onclick = () => morph(100)
+      function morph(value) {
+        mix.value = value
+        mix.oninput()
+      }
+      mix.oninput = () => {
+        hideTip()
+        if (selected) target.center = position(selected)
+      }
+      window.onkeydown = (e) => {
+        if (e.key === ' ' && !e.defaultPrevented && !e.isComposing && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+          const scene = e.target === canvas || e.target === document.body || e.target === document.documentElement
+          if (e.target !== time && (!scene || mode)) return
+          e.preventDefault()
+          if (!e.repeat && ready && timeline.length) togglePlayback()
+          return
+        }
+        if (e.key === 'Escape') {
+          if (!actions.hidden) {
+            dismissActions()
+            $('more')?.focus()
+          } else if (mode === 'detail' && section) select(selected)
+          else if (mode) closePanel()
+          else if (full) expand()
+          else send('close')
+        }
+      }
+
+      const { sin, cos, sqrt, abs, pow, exp, PI } = Math
+      function hash(s) {
+        let h = 2166136261
+        for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619)
+        return h >>> 0
+      }
+      function rng(s) {
+        return () => {
+          s = (Math.imul(s, 1664525) + 1013904223) >>> 0
+          return s / 4294967296
+        }
+      }
+      const random = rng(6184),
+        dist = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2
+      let atlasNotice = ''
+      const surface = []
+      function loadAnatomy(encoded) {
+        const raw = atob(encoded)
+        const bytes = new Uint8Array(raw.length)
+        for (let i = 0; i < bytes.length; i++) bytes[i] = raw.charCodeAt(i)
+        const data = new DataView(bytes.buffer)
+        const shell = new Float32Array((bytes.length / 8) * 10)
+        surface.length = 0
+        for (let i = 0, j = 0; i < bytes.length; i += 8) {
+          const v = data.getUint32(i, true)
+          const x = ((v & 1023) - 512) / 510
+          const y = (((v >>> 10) & 1023) - 512) / 510
+          const z = (((v >>> 20) & 1023) - 512) / 510
+          const shade = (bytes[i + 7] & 127) / 127
+          const region = (v >>> 30) | ((bytes[i + 7] >>> 7) << 2)
+          shell[j++] = x
+          shell[j++] = y
+          shell[j++] = z
+          shell[j++] = bytes[i + 4] / 127.5 - 1
+          shell[j++] = bytes[i + 5] / 127.5 - 1
+          shell[j++] = bytes[i + 6] / 127.5 - 1
+          shell[j++] = shade
+          shell[j++] = region
+          shell[j++] = random()
+          shell[j++] = i / bytes.length
+          if (region && region !== 5 && region !== 7 && shade > 0.4) surface.push([x, y, z, region])
+        }
+        put(anatomy, shell)
+      }
+      function layout(items) {
+        const yaw = home().yaw
+        const cy = cos(yaw),
+          sy = sin(yaw)
+        let regions = new Map()
+        for (let r of items) {
+          if (!regions.has(r.group)) regions.set(r.group, [])
+          regions.get(r.group).push(r)
+        }
+        let ordered = [...regions.keys()].sort((a, b) => regions.get(b).length - regions.get(a).length)
+        for (let [rank, key] of ordered.entries()) {
+          const group = regions.get(key)
+          const layoutKey = rank + ':' + group.length
+          let rand = rng(hash(key))
+          let center = surface[Math.floor(rand() * surface.length)]
+          const radiusSq = 0.09 + Math.min(0.64, sqrt(group.length) / 100)
+          let angle = rank * 2.39996323 - 1.17
+          let ring = rank < 9 ? 0.355 * Math.sqrt(rank) : 1.07 + rand() * 0.17
+          let base = [sin(angle) * ring, cos(angle) * ring, (rand() - 0.5) * 0.8]
+          const size = 0.056 + Math.min(0.205, sqrt(group.length) / 290)
+          for (let r of group) {
+            if (r.placed === key && r.layoutKey === layoutKey) continue
+            const seed = hash(r.id)
+            if (!r.pos || r.placed !== key) {
+              const sample = rng(seed ^ 0x7d1b3a)
+              let loc = center
+              for (let i = 0; i < 384; i++) {
+                const p = surface[Math.floor(sample() * surface.length)]
+                if (dist(p, center) < radiusSq) {
+                  loc = p
+                  break
+                }
+              }
+              r.pos = loc.slice(0, 3).map((x) => x + (sample() - 0.5) * 0.006)
+              r.region = loc[3]
+              r.placed = key
+            }
+            r.layoutKey = layoutKey
+            const f = rng(seed),
+              j = rng(hash(r.project + key))
+            r.free = base.map((x, i) => x + size * (f() + f() + j() - 1.5) + [0, 0.25, 0.19][i] * x)
+            r.local = r.free.map((v, i) => ((v - base[i] - [0, 0.25, 0.19][i] * base[i]) * 0.74) / size)
+            let [x, y, z] = r.free
+            r.free = [x * cy - z * sy, y, x * sy + z * cy]
+          }
+        }
+      }
+      function home() {
+        return { yaw: 1.82, pitch: 0.06, zoom: 1, dx: 0, dy: 0, center: [0, 0, 0] }
+      }
+      let cam = home(),
+        target = home(),
+        velocity = [0, 0],
+        blend = 0,
+        drag = null,
+        hover = null
+      function free(r) {
+        return filters.group ? r.local : r.free
+      }
+      function position(r) {
+        let m = +mix.value / 100
+        return r.pos.map((v, i) => v + (free(r)[i] - v) * m)
+      }
+      const gl = canvas.getContext('webgl', {
+        preserveDrawingBuffer: true,
+        antialias: true,
+        alpha: true,
+        powerPreference: 'high-performance'
+      })
+      if (!gl) {
+        finishLoading()
+        progress.textContent = 'WebGL unavailable'
+        throw new Error('WebGL')
+      }
+      let program = gl.createProgram()
+      function shader(type, src) {
+        let s = gl.createShader(type)
+        gl.shaderSource(s, src)
+        gl.compileShader(s)
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s))
+        gl.attachShader(program, s)
+      }
+      shader(
+        gl.VERTEX_SHADER,
+
+        `precision highp float;
+        attribute vec3 p,g;
+        attribute vec4 info;
+        uniform vec4 rot,screen,params;
+        uniform vec3 center;
+        uniform vec2 pan;
+        uniform float layer,dim,light,zoom,density,focus,lod,motion;
+        uniform vec3 palette[8];
+        uniform vec4 responses[4];
+        varying vec4 col;
+        vec3 rotate(vec3 a) {
+          float z=a.z*rot.x-a.x*rot.y;
+          return vec3(a.x*rot.x+a.z*rot.y,a.y*rot.z-z*rot.w,a.y*rot.w+z*rot.z);
+        }
+        void main(){
+          if(layer>3.5) {
+            float t=params.y;
+            float a=p.x+t*(.49+.08*info.z);
+            float tilt=p.y+.17*sin(1.76*t);
+            float v=sin(a)*(51.+p.z);
+            float w=cos(a)*17.+g.x;
+            vec3 atom=vec3(v*cos(tilt)-w*sin(tilt),v*sin(tilt)+w*cos(tilt),41.*cos(a));
+            float u=p.x+t*(.63+.04*info.z);
+            vec2 normal=normalize(vec2(-68.*cos(2.*u),91.*cos(u)));
+            float twist=g.z+.93*t+u*3.;
+            float spread=g.y*(.84+.24*sin(u*3.-t*1.6));
+            vec2 offset=normal*(spread*cos(twist)+1.2*sin(4.*u+info.z*6.28-t));
+            vec3 loop=vec3(vec2(91.*sin(u),34.*sin(2.*u))+offset,25.*cos(u)+spread*sin(twist));
+            float blend=smoothstep(.15*info.z,.85+.15*info.z,params.x);
+            vec3 pos=mix(atom,loop,blend);
+            float depth=clamp(.53+pos.z*.012,0.,1.);
+            float pulse=pow(.5+.5*cos(u*2.-t*4.6),6.);
+            float alpha=(.2+.65*depth+.15*pulse)*(.3+.7*info.x);
+            float size=.62+info.y*1.15+.5*depth+.4*pulse;
+            if(layer>4.5)alpha*=.19;
+            gl_PointSize=size*screen.w;
+            gl_Position=vec4((pos.xy*screen.z+vec2(0.,22.))*2./screen.xy,0.,1.);
+            col=vec4(vec3(mix(.99,.08,light)),alpha*params.w);
+            return;
+          }
+          float seed=fract(info.z);
+          float phase=params.y*(.58+.48*seed)+seed*31.4;
+          float drift=motion*(.004+.005*seed)*(layer<.5?.24:1.);
+          vec3 anchor=layer<.5?p:mix(p,g,params.x);
+          if(layer>2.5)anchor=p;
+          else anchor+=drift*vec3(sin(phase),cos(phase*1.14),sin(phase*.86+2.));
+          vec3 b=rotate(anchor-center);
+          float k=4./max(1.,4.-b.z);
+          gl_Position=vec4((b.xy*k*screen.z+pan)*2./screen.xy,clamp(-b.z*.32,-.98,.98),1.);
+          float depth=clamp(.54+b.z*.45,0.,1.);
+          float pulse=.5+.5*sin(phase*1.68)*min(1.,motion);
+          float show=smoothstep(-.23,.12,params.z-p.y);
+          float tone=mix(.96,.075,light);
+          vec3 accent=mix(vec3(.47,.75,1.),vec3(.027,.35,.62),light);
+          float size;
+          float opacity;
+          float region=layer<.5?info.y:mod(floor(info.z),8.);
+          vec3 rgb=palette[int(region)];
+          float highlight=focus<0.?1.:(abs(focus-region)<.1?1.25:.11);
+          if(layer>2.5) {
+            size=info.y;
+            opacity=info.x;
+            rgb=g;
+          } else if(layer<.5) {
+            vec3 normal=rotate(g);
+            float facing=dot(normal,normalize(vec3(0.,0.,4.)-b));
+            float key=max(0.,dot(normal,vec3(-.46,.65,.6)));
+            float rim=pow(1.-clamp(facing,0.,1.),3.);
+            float shade=pow(info.x,1.1)*(.64+.46*key+.14*rim);
+            size=(1.65+seed*1.42)*min(1.85,sqrt(zoom));
+            if(layer<-.5){
+              gl_Position.z+=.012;
+              size=5.*min(3.,sqrt(zoom));
+            }
+            float mask=layer<-.5?1.:1.-smoothstep(lod*.8,lod,info.w);
+            opacity=mask*shade*(.18+.82*smoothstep(-.18,.22,facing))*(.57+.43*depth)*show*(1.-params.x)*mix(1.,.22,dim);
+          } else {
+            float age=smoothstep(0.,.65,params.y-info.w);
+            float lit=step(.5,info.y);
+            float chosen=step(1.5,info.y);
+            rgb=mix(rgb,palette[int(floor(info.z/8.))],params.x);
+            rgb=mix(rgb,vec3(tone),.025+.24*info.x+.08*pulse);
+            rgb=mix(rgb,mix(accent,vec3(tone),.65*chosen),lit);
+            size=(1.62+seed*.65+.68*info.x+.4*pulse+2.2*lit+2.6*chosen)*min(1.8,sqrt(zoom));
+            float brightness=mix(.025+.76*depth*depth,.33+.5*depth,params.x)+.12*pulse*pulse;
+            float coverage=clamp(5200./density,.39+.12*info.x+.30*params.x,1.);
+            float crowd=mix(clamp(screen.z/220.,.28,1.),1.,max(params.x,1.-smoothstep(1000.,15000.,density)));
+            opacity=mix(brightness*coverage*crowd*mix(1.,.055,dim),1.,lit)*age*show;
+            if(layer>1.5)opacity=mix(.144*crowd,.78,lit)*mix(1.,.06,dim*(1.-lit))*age*show;
+          }
+          if(layer>=0. && layer<1.5 && opacity>.03) {
+            float response=0.;
+            for(int i=0;i<4;i++){
+              float age=responses[i].w;
+              float radius=distance(anchor,responses[i].xyz);
+              float delay=age-5.8*radius;
+              float excitation=smoothstep(-.11,.16,delay)*exp(-3.9*max(delay,0.));
+              response=max(response,excitation*(1.-smoothstep(.025,.16,radius)));
+            }
+            response*=1.-dim*.7;
+            rgb=mix(rgb,vec3(tone),response*.65);
+            opacity=mix(opacity,1.,response*.55);
+            size+=response*1.2;
+          }
+          gl_PointSize=max(1.,size*k*screen.w*params.w);
+          col=vec4(rgb,opacity*highlight);
+        }`
+      )
+      shader(
+        gl.FRAGMENT_SHADER,
+        `precision highp float;
+        varying vec4 col;
+        uniform float layer;
+        void main(){
+          float a=col.a;
+          if(layer<1.5 || (layer>2.5 && layer<4.5)){
+            float radius=length(gl_PointCoord-.5);
+            if(layer<-.5 && (a==0. || radius>.5))discard;
+            a*=1.-smoothstep(.285,.5,radius);
+          }
+          gl_FragColor=vec4(col.rgb,a);
+        }`
+      )
+      gl.linkProgram(program)
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
+      gl.useProgram(program)
+      gl.enable(gl.BLEND)
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+      const uniform = Object.fromEntries(
+        ['rot', 'screen', 'params', 'center', 'pan', 'layer', 'dim', 'light', 'zoom', 'density', 'lod', 'focus', 'motion', 'palette[0]', 'responses[0]'].map((k) => [
+          k,
+          gl.getUniformLocation(program, k)
+        ])
+      )
+      const attrs = ['p', 'g', 'info'].map((k) => gl.getAttribLocation(program, k))
+      const palettes = [2, 3].map((index) => new Float32Array(regions.flatMap((r) =>
+        [16,8,0].map((shift) => ((r[index] >>> shift) & 255) / 255)
+      )))
+      function buffer() {
+        return { id: gl.createBuffer(), count: 0 }
+      }
+      const anatomy = buffer(),
+        dots = buffer(),
+        impulses = buffer(),
+        lines = buffer()
+      function put(b, data) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, b.id)
+        gl.bufferData(gl.ARRAY_BUFFER, data instanceof Float32Array ? data : new Float32Array(data), gl.STATIC_DRAW)
+        b.count = data.length / 10
+      }
+      function buildCloud() {
+        const sample = rng(9187)
+        const dots = [], lines = []
+        const count = 144
+        for (let strand = 0; strand < 24; strand++) {
+          const tilt = (strand % 3) * PI / 3
+          const spin = sample() * 2 * PI
+          const speed = sample()
+          const thickness = 1.5 + (strand % 8) * .86
+          const phase = sample()
+          for (let i = 0; i < count; i++) {
+            const a = 2 * PI * (i + phase + .6 * sample()) / count
+            const angle = spin + a * 3
+            const spread = thickness + (sample() + sample() - 1) * 5
+            const p = [
+              a, tilt, spread * cos(angle), spread * sin(angle), spread,
+              spin + .5 * sample(), sample(), sample() ** 3, speed, 0
+            ]
+            if (i && (strand % 3 === 1 || sample() < .15)) lines.push(...dots.slice(-10), ...p)
+            dots.push(...p)
+          }
+        }
+        cloud = buffer()
+        strands = buffer()
+        put(cloud, dots)
+        put(strands, lines)
+      }
+      function releaseCloud() {
+        gl.deleteBuffer(cloud.id)
+        gl.deleteBuffer(strands.id)
+        cloud = strands = null
+      }
+      function drawCloud(now, opacity) {
+        if (!cloud) buildCloud()
+        loadingSince ??= now
+        const elapsed = reduceMotion.matches ? 1.6 : (now - loadingSince) / 1000
+        const t = elapsed % 5.2
+        const morph = Math.max(0, Math.min(1, (t - .22) / .95, (5.08 - t) / 1.18))
+        gl.uniform4f(uniform.params, morph, elapsed, 0, opacity)
+        gl.uniform4f(uniform.screen, innerWidth, innerHeight, Math.min(1.2, innerWidth / 280, innerHeight / 226), canvas.width / innerWidth)
+        gl.uniform1f(uniform.light, light ? 1 : 0)
+        draw(strands, 5)
+        draw(cloud, 4)
+      }
+      function upload() {
+        let points = [],
+          segments = [],
+          connected = new Set(links)
+        function add(a, r) {
+          let flag = selected
+            ? r === selected
+              ? 2
+              : connected.has(r)
+                ? 1
+                : 0
+            : opt(r).pin || (query && r.hit)
+              ? 1
+              : 0
+          a.push(
+            ...r.pos,
+            ...free(r),
+            exp((r.date - to) / 1209600000),
+            flag,
+            r.phase + r.region + 8 * (1 + hash(r.group) % 7),
+            r.born / 1000
+          )
+        }
+        for (let r of timeline) {
+          r.phase = (hash(r.id) % 1024) / 1024
+          add(points, r)
+        }
+        paths = []
+        routes.clear()
+        firing = []
+        nextSignal = 0
+        pathIndex = 0
+        segmentDates = []
+        const pairs = selected ? links.map((r) => [selected, r]) : edges
+        const limit = blend > .3 ? 2200 : 1150
+        const stride = pairs.length > limit ? Math.ceil(3 * pairs.length / limit) : 1
+        const tails = new Map()
+        for (let i = 0; i < pairs.length; i++) {
+          const [a, b] = pairs[i]
+          if (stride > 1) {
+            const depth = i % stride === 0 ? 0 : tails.get(a)
+            if (depth == null) continue
+            tails.delete(a)
+            if (depth < 2) tails.set(b, depth + 1)
+          }
+          paths.push(pairs[i])
+          route(a, b)
+          add(segments, a)
+          add(segments, b)
+          segmentDates.push(Math.max(a.date, b.date))
+        }
+        put(dots, points)
+        put(lines, segments)
+      }
+      function draw(b, layer, count = b.count) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, b.id)
+        attrs.forEach((v, i) => {
+          gl.enableVertexAttribArray(v)
+          gl.vertexAttribPointer(v, i === 2 ? 4 : 3, gl.FLOAT, false, 40, i * 12)
+        })
+        gl.uniform1f(uniform.layer, layer)
+        gl.drawArrays(layer === 2 || layer === 5 ? gl.LINES : gl.POINTS, 0, count)
+      }
+
+      const flashes = new Float32Array(4096)
+      const responses = new Float32Array(16)
+      let paths = [], firing = [], nextSignal = 0, pathIndex = 0, motion = 0
+      const routes = new Map()
+      function route(a, b) {
+        if (!routes.has(a)) routes.set(a, [])
+        routes.get(a).push(b)
+      }
+      function currentPosition(r) {
+        const phase = prev / 1000 * (.58 + .48 * r.phase) + r.phase * 31.4
+        const amp = motion * (.004 + .005 * r.phase)
+        const offset = [sin(phase), cos(phase * 1.14), sin(phase * .86 + 2)]
+        const end = free(r)
+        return r.pos.map((v, i) => v + (end[i] - v) * blend + amp * offset[i])
+      }
+      function transmit(now, n) {
+        responses.fill(-1)
+        if (!motion || !n || now - started <= 1450) return 0
+        firing = firing.filter((s) => now < s.start + s.travel + 1250 && s.a.date <= until && s.b.date <= until)
+        if (now >= nextSignal) {
+          const last = firing.at(-1)
+          const next = last && routes.get(last.b)?.find((r) =>
+            r.date <= until && r !== last.a && !firing.some((s) => s.a === r)
+          )
+          let a, b
+          if (next) {
+            a = last.b
+            b = next
+          } else {
+            const index = selected ? pathIndex % n : Math.floor(n * ((pathIndex * .618033989 + .937) % 1))
+            ;[a, b] = paths[index]
+            pathIndex++
+          }
+          const length = sqrt(dist(currentPosition(a), currentPosition(b)))
+          const travel = 480 + Math.min(1400, length * 940)
+          firing.push({ a, b, travel, start: now })
+          nextSignal = now + Math.max(travel + (routes.has(b) ? 160 : 740), 3100 / n)
+        }
+        let cursor = 0, arrivals = 0
+        const palette = palettes[light ? 1 : 0]
+        for (const { a, b, start, travel } of firing) {
+          const source = currentPosition(a), dest = currentPosition(b)
+          const age = now - start
+          const t = (age - 185) / travel
+          const u = Math.max(0, Math.min(1, t))
+          const at = u * u * (3 - 2 * u)
+          const fade = Math.min(1, u * 6, (1 - u) * 6)
+          const sinceArrival = age - 185 - travel
+          if (sinceArrival >= 0 && sinceArrival < 915 && arrivals < 4) {
+            responses.set(dest, arrivals * 4)
+            responses[arrivals * 4 + 3] = sinceArrival / 1000
+            arrivals++
+          }
+          const from = (blend > .5 ? 1 + hash(a.group) % 7 : a.region) * 3
+          const to = (blend > .5 ? 1 + hash(b.group) % 7 : b.region) * 3
+          function emit(u, opacity, diameter, hot) {
+            if (u < 0 || u > 1 || opacity < .012 || cursor + 10 > flashes.length) return
+            for (let k = 0; k < 3; k++) flashes[cursor++] = source[k] + (dest[k] - source[k]) * u
+            for (let k = 0; k < 3; k++) {
+              const v = palette[from + k] * (1 - u) + palette[to + k] * u
+              flashes[cursor++] = v + ((light ? .05 : 1) - v) * hot
+            }
+            flashes[cursor++] = opacity
+            flashes[cursor++] = diameter
+            flashes[cursor++] = u < .5 ? a.region : b.region
+            flashes[cursor++] = 0
+          }
+          function fire(u, ms) {
+            if (ms < 0 || ms > 1000) return
+            const response = (1 - exp(-ms / 105)) * exp(-ms / 375) * Math.min(1, (1000 - ms) / 300)
+            emit(u, .24 * response, 7 + ms * .009, .04)
+            emit(u, 1.12 * response, 2.8 + 3.1 * response, .58)
+          }
+          fire(0, age)
+          for (let i = 12; i >= 0; i--) {
+            const w = 1 - i / 13
+            emit(at - i * .013, fade * w * w, 1.25 + 2.3 * w, w * .72)
+          }
+          fire(1, sinceArrival)
+        }
+        return cursor
+      }
+      let dock = 0, scale,
+        ox,
+        oy,
+        prev = 0
+      function frame(now) {
+        requestAnimationFrame(frame)
+        if (document.hidden || (!ready && !document.body.classList.contains('loading'))) return
+        let w = innerWidth,
+          h = innerHeight,
+          d = Math.min(2, Math.max(1.5, devicePixelRatio))
+        const pixels = Math.round(h * d)
+        const surface = Math.round(Math.max(h, bufferHeight) * d)
+        if (canvas.width !== Math.round(w * d)) canvas.width = Math.round(w * d)
+        if (canvas.height !== surface) canvas.height = surface
+        gl.viewport(0, surface - pixels, canvas.width, pixels)
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+        if (!ready) {
+          drawCloud(now, 1)
+          return
+        }
+        frames++
+        if (now - lastFPS > 1000) {
+          fps = Math.round((frames * 1000) / (now - lastFPS))
+          lastFPS = now
+          frames = 0
+        }
+        if (playing && now - playedAt >= 85) {
+          time.value = Math.min(1000, +time.value + Math.round((now - playedAt) / 18))
+          playedAt = now
+          seek()
+          if (+time.value >= 1000) {
+            playing = false
+            seek()
+          }
+        }
+        let dt = Math.min(40, now - prev)
+        prev = now
+        let ease = 1 - exp(-dt / 105)
+        if (!drag) {
+          target.yaw += velocity[0] * dt
+          target.pitch += velocity[1] * dt
+          velocity = velocity.map((v) => v * exp(-dt / 175))
+        }
+        for (let k of ['zoom', 'pitch', 'yaw', 'dx', 'dy']) cam[k] += (target[k] - cam[k]) * ease
+        cam.center = cam.center.map((v, i) => v + (target.center[i] - v) * ease)
+        blend += (+mix.value / 100 - blend) * ease
+        let detail = !panel.hidden && !panel.classList.contains('left'),
+          browse = !panel.hidden && panel.classList.contains('left')
+        dock += ((detail ? -1 : browse ? 1 : 0) - dock) * ease
+        scale =
+          Math.min(w * (0.395 - 0.175 * abs(dock)), (h - 34) * 0.47) * cam.zoom * (1 - 0.34 * blend)
+        ox = cam.dx + 132 * dock
+        oy = cam.dy + 3
+        gl.uniform4f(uniform.rot, cos(cam.yaw), sin(cam.yaw), cos(cam.pitch), sin(cam.pitch))
+        gl.uniform4f(uniform.screen, w, h, scale, d)
+        gl.uniform4f(
+          uniform.params,
+          blend,
+          now / 1000,
+          Math.min(1.4, (now - started) / 600 - 1.05),
+          Math.min(1.3, Math.max(0.8, scale / 200))
+        )
+        gl.uniform3fv(uniform.center, cam.center)
+        gl.uniform2f(uniform.pan, ox, oy)
+        gl.uniform1f(uniform.density, Math.max(currentCount, 1))
+        gl.uniform1f(uniform.dim, selected ? 1 : 0)
+        gl.uniform1f(uniform.light, light ? 1 : 0)
+        gl.uniform3fv(uniform['palette[0]'], palettes[light ? 1 : 0])
+        gl.uniform1f(uniform.focus, mode === 'regions' ? focusRegion : -1)
+        gl.uniform1f(uniform.zoom, cam.zoom)
+        motion = reduceMotion.matches ? 0 : 1 / Math.max(1, cam.zoom ** .6)
+        gl.uniform1f(uniform.motion, motion)
+        let n = segmentDates.length
+        while (n && segmentDates[n - 1] > until) n--
+        const samples = transmit(now, n)
+        gl.uniform4fv(uniform['responses[0]'], responses)
+        if (blend < 0.998) {
+          const lod = Math.min(1, Math.max(.076, .248 * (scale / 218) ** 1.46))
+          gl.uniform1f(uniform.lod, lod)
+          const count = Math.ceil(anatomy.count * lod)
+          gl.enable(gl.DEPTH_TEST)
+          gl.colorMask(false, false, false, false)
+          draw(anatomy, -1, Math.max(count, Math.floor(anatomy.count * (drag && fps < 48 ? .34 : .7))))
+          gl.colorMask(true, true, true, true)
+          gl.depthMask(false)
+          draw(anatomy, 0, count)
+          gl.disable(gl.DEPTH_TEST)
+          gl.depthMask(true)
+        }
+        draw(lines, 2, n * 2)
+        draw(dots, 1, currentCount)
+        if (samples) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, impulses.id)
+          gl.bufferData(gl.ARRAY_BUFFER, flashes.subarray(0, samples), gl.STREAM_DRAW)
+          draw(impulses, 3, samples / 10)
+        }
+        if (cloud) {
+          const fade = 1 - (now - started) / 260
+          if (fade > 0 && !reduceMotion.matches) drawCloud(now, fade)
+          else releaseCloud()
+        }
+      }
+      requestAnimationFrame(frame)
+      function project(r) {
+        let [x, y, z] = currentPosition(r).map((v, i) => v - cam.center[i])
+        let a = z * cos(cam.yaw) - x * sin(cam.yaw),
+          b = y * sin(cam.pitch) + a * cos(cam.pitch),
+          s = (scale * 4) / Math.max(1, 4 - b)
+        return [
+          innerWidth / 2 + ox + (x * cos(cam.yaw) + z * sin(cam.yaw)) * s,
+          innerHeight / 2 - oy - (y * cos(cam.pitch) - a * sin(cam.pitch)) * s,
+          b
+        ]
+      }
+      function pick(x, y) {
+        let w = innerWidth,
+          h = innerHeight,
+          best = 65,
+          hit = null,
+          cy = cos(cam.yaw),
+          sy = sin(cam.yaw),
+          cp = cos(cam.pitch),
+          sp = sin(cam.pitch)
+        for (let r of visible) {
+          let p = r.pos,
+            g = free(r),
+            px = p[0] + (g[0] - p[0]) * blend - cam.center[0],
+            py = p[1] + (g[1] - p[1]) * blend - cam.center[1],
+            pz = p[2] + (g[2] - p[2]) * blend - cam.center[2]
+          const amp = motion * (.004 + .005 * r.phase)
+          const phase = prev / 1000 * (.58 + .48 * r.phase) + r.phase * 31.4
+          px += amp * sin(phase)
+          py += amp * cos(phase * 1.14)
+          pz += amp * sin(phase * .86 + 2)
+          let a = pz * cy - px * sy,
+            z = py * sp + a * cp,
+            s = (scale * 4) / Math.max(1, 4 - z)
+          let du = x - w / 2 - ox - (px * cy + pz * sy) * s
+          if (abs(du) > 10) continue
+          let dv = y - h / 2 + oy + (py * cp - a * sp) * s
+          let score = du * du + dv * dv - z * 4 - (selected && links.includes(r) ? 10 : 0)
+          if (score < best) {
+            best = score
+            hit = r
+          }
+        }
+        return hit
+      }
+
+      let previewTimer
+      function hideTip() {
+        clearTimeout(previewTimer)
+        hover = null
+        tip.hidden = true
+        canvas.style.cursor = 'grab'
+      }
+      function showTip(r) {
+        if (hover === r) return
+        hideTip()
+        if (!r || !panel.hidden || playing) return
+        hover = r
+        canvas.style.cursor = 'pointer'
+        previewTimer = setTimeout(() => {
+          tip.replaceChildren()
+          identity(tip, r)
+          el(tip, 'div', opt(r).title || r.text.slice(0, 250), 'excerpt')
+          tip.dataset.side = project(r)[0] < innerWidth / 2 ? 'right' : 'left'
+          tip.hidden = false
+        }, 140)
+      }
+      window.addEventListener('resize', () => {
+        hideTip()
+        resizing()
+      })
+      canvas.onpointerdown = (e) => {
+        canvas.setPointerCapture(e.pointerId)
+        drag = { x: e.clientX, y: e.clientY, pan: e.button !== 0 || e.shiftKey, len: 0 }
+        hideTip()
+        velocity = [0, 0]
+      }
+      canvas.onpointermove = (e) => {
+        let x = e.clientX,
+          y = e.clientY
+        if (drag) {
+          let dx = x - drag.x,
+            dy = y - drag.y
+          drag.x = x
+          drag.y = y
+          drag.len += abs(dx) + abs(dy)
+          if (drag.pan) {
+            target.dx += dx
+            target.dy -= dy
+          } else {
+            target.yaw += dx * 0.009
+            target.pitch += dy * 0.009
+            velocity = [dx * 0.00022, dy * 0.00022]
+          }
+          return
+        }
+        if (!panel.hidden || playing) {
+          canvas.style.cursor = pick(x, y) ? 'pointer' : 'grab'
+          return
+        }
+        showTip(pick(x, y))
+      }
+      canvas.onpointerleave = hideTip
+      canvas.onpointerup = (e) => {
+        if (drag && drag.len < 4) {
+          let hit = pick(e.clientX, e.clientY)
+          if (hit) select(hit)
+          else closePanel()
+        }
+        drag = null
+      }
+      canvas.onpointercancel = () => (drag = null)
+      canvas.oncontextmenu = (e) => e.preventDefault()
+      canvas.onwheel = (e) => {
+        e.preventDefault()
+        hideTip()
+        target.zoom = Math.max(0.35, Math.min(9, target.zoom * exp(-e.deltaY * 0.0015)))
+      }
+      canvas.ondblclick = () => {
+        if (!selected) reset()
+      }
+      window.report = () => ({
+        ready,
+        partial,
+        count: rows.length,
+        shown: visible.length,
+        edges: edges.length,
+        topics: groups.size,
+        selected: !!selected,
+        connected: links.length,
+        fps,
+        gl: gl.getError(),
+        width: innerWidth,
+        height: innerHeight
+      })
+      window.testMind = () => {
+        let r = visible.at(-1)
+        if (!r) return false
+        query = r.tags[0] || r.group
+        apply()
+        let hits = visible.length
+        query = ''
+        time.value = 500
+        apply()
+        let mid = visible.length
+        time.value = 1000
+        apply()
+        expand()
+        select(r)
+        return { hits, mid, connected: links.length }
+      }
+    </script>
+  </body>
+</html>

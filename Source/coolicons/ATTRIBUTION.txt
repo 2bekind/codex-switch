@@ -1,0 +1,5 @@
+coolicons by Kryston Schwarze
+https://github.com/krystonschwarze/coolicons
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+Adapted to WPF vector geometry; UI colors and sizes adjusted.
+Upstream tree: 1a92717b6050b8256465e09a285238a9fa4a1b45
