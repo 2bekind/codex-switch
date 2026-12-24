@@ -22,8 +22,8 @@ using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 using System.Windows.Threading;
 
-[assembly: AssemblyVersion("1.15.0.0")]
-[assembly: AssemblyFileVersion("1.15.0.0")]
+[assembly: AssemblyVersion("1.15.1.0")]
+[assembly: AssemblyFileVersion("1.15.1.0")]
 [assembly: AssemblyMetadata("ThirdPartyNotices", "coolicons by Kryston Schwarze. https://github.com/krystonschwarze/coolicons CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ Adapted to WPF; colors, sizes and badge fill adjusted.")]
 
 namespace CodexSwitch
@@ -33,6 +33,7 @@ namespace CodexSwitch
         [STAThread]
         public static void Main(string[] args)
         {
+            if (LiveSwitch.Handle(args)) return;
             if (UpdateInstaller.Handle(args)) return;
             if (Standalone.Ensure(args)) return;
             WindowsNotifications.ConfigureProcess();
@@ -72,8 +73,8 @@ namespace CodexSwitch
                 return;
             }
 #endif
-            var chrome = new WindowChrome { CaptionHeight = 0, ResizeBorderThickness = new Thickness(0), CornerRadius = new CornerRadius(0), GlassFrameThickness = new Thickness(0), UseAeroCaptionButtons = false };
-            WindowChrome.SetWindowChrome(window, chrome);
+            // Layered WPF windows already provide transparent rounded corners.
+
 #if DIAGNOSTICS
             if (args.Length == 3 && args[0] == "--preview-reset")
             {
@@ -365,7 +366,7 @@ namespace CodexSwitch
         readonly AutoPolicy auto = new AutoPolicy();
         CancellationTokenSource probing, enabling;
         bool monitoring, refreshOnEnable;
-        string blocked, observed;
+        string observed;
 
         void CancelAuto()
         {
@@ -373,7 +374,6 @@ namespace CodexSwitch
             if (probing != null) probing.Cancel();
             if (enabling != null) enabling.Cancel();
             refreshOnEnable = false;
-            blocked = null;
         }
         async void SetAuto(bool enabled)
         {
@@ -390,9 +390,12 @@ namespace CodexSwitch
             refreshOnEnable = true;
             await Monitor();
         }
+        readonly RecentUsage recentUsage = new RecentUsage();
         void ApplyUsage(Account account, byte[] credentials, UsageSnapshot usage)
         {
             var identity = Identity.Read(credentials);
+            if (identity.Id != account.Id) return;
+            recentUsage.Remember(credentials);
             if (Account.IsBusiness(identity.Plan) &&
                 (String.IsNullOrWhiteSpace(usage.Plan) || String.Equals(usage.Plan, "free", StringComparison.OrdinalIgnoreCase)))
                 usage.Plan = identity.Plan;
@@ -408,25 +411,122 @@ namespace CodexSwitch
             vault.Checkpoint("usage_updated_" + usage.Windows.Count + "_windows");
             if (preferences.AutoSwitch) auto.Samples[account.Id] = AutoReading.Read(account, usage, DateTimeOffset.UtcNow);
         }
+        async Task VerifyUsage(byte[] credentials)
+        {
+            using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+            {
+                try
+                {
+                    if (await readUsage(credentials, timeout.Token) == null)
+                        throw new InvalidOperationException(Language.Text("Нет данных"));
+                }
+                catch (InvalidOperationException ex)
+                {
+                    if (ex.Message == Language.Text("Войди снова")) throw new SignInRequiredException();
+                    throw;
+                }
+                catch (UsageThrottle ex) { auto.Throttled = DateTimeOffset.UtcNow + ex.Delay; throw; }
+                catch (OperationCanceledException) { throw new InvalidOperationException(Language.Text("Нет связи")); }
+            }
+        }
+        string renewingId;
+        Task renewal;
+        readonly System.Collections.Generic.Dictionary<string,DateTimeOffset> retryLogin =
+            new System.Collections.Generic.Dictionary<string,DateTimeOffset>();
+
+        async Task Renew(Account account, byte[] original)
+        {
+            var id = account.Id;
+            var verifier = autoVerifier ?? new OfficialAuthVerifier(installation.Cli, vault.Root);
+            byte[] updated = null, current = null;
+            try
+            {
+                updated = await verifier.Verify(original);
+                if (Identity.Read(updated).Id != id || !vault.Accounts.Contains(account)) return;
+                // The user or Desktop may have changed credentials while the network request was pending.
+                bool active = vault.CurrentId() == id;
+                current = active ? LocalFiles.ReadBytes(vault.AuthPath) : vault.Load(id);
+                if (!current.SequenceEqual(original) || original.SequenceEqual(updated)) return;
+                if (active) Vault.AtomicWrite(vault.AuthPath, updated);
+                vault.Save(updated, null);
+                vault.Checkpoint("auth_silently_renewed");
+            }
+            catch (SignInRequiredException)
+            {
+                retryLogin[id] = DateTimeOffset.UtcNow.AddMinutes(30);
+                throw;
+            }
+            finally
+            {
+                if (updated != null) Array.Clear(updated,0,updated.Length);
+                if (current != null) Array.Clear(current,0,current.Length);
+            }
+        }
+
+        async Task CheckUsage(Account account, CancellationToken token)
+        {
+            var id = account.Id;
+            for (int attempt=0; attempt<2; attempt++)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!vault.Accounts.Contains(account)) return;
+                byte[] data = vault.CurrentId() == id ? LocalFiles.ReadBytes(vault.AuthPath) : vault.Load(id);
+                try
+                {
+                    if (Identity.Read(data).Id != id) throw new InvalidOperationException();
+                    UsageSnapshot usage = null;
+                    DateTimeOffset retry;
+                    bool allowed = !retryLogin.TryGetValue(id,out retry) || retry <= DateTimeOffset.UtcNow;
+                    if (attempt != 0 || !allowed || !OfficialAuthVerifier.Expiring(data, DateTimeOffset.UtcNow.AddMinutes(10)))
+                    {
+                        try { usage = await readUsage(data, token); }
+                        catch (InvalidOperationException ex)
+                        {
+                            if (ex.Message == Language.Text("Войди снова")) recentUsage.Forget(data);
+                            if (attempt != 0 || !allowed || ex.Message != Language.Text("Войди снова")) throw;
+                        }
+                        if (usage != null)
+                        {
+                            retryLogin.Remove(id);
+                            if (!token.IsCancellationRequested && vault.Accounts.Contains(account) && !busy)
+                                ApplyUsage(account,data,usage);
+                            return;
+                        }
+                    }
+                    token.ThrowIfCancellationRequested();
+                    if (busy || !vault.Accounts.Contains(account) || attempt != 0 || installation == null) return;
+                    if (renewal == null)
+                    {
+                        retryLogin[id] = DateTimeOffset.UtcNow.AddMinutes(2);
+                        renewingId = id;
+                        renewal = Renew(account,data);
+                        try { await renewal; } finally { renewal = null; renewingId = null; }
+                    }
+                    else await renewal;
+                }
+                finally { Array.Clear(data,0,data.Length); }
+            }
+        }
+
         async Task<AutoReading> Probe(Account account, CancellationToken token)
         {
-            byte[] data = null;
             auto.Samples.Remove(account.Id);
             try
             {
-                data = account.Active ? LocalFiles.ReadBytes(vault.AuthPath) : vault.Load(account.Id);
-                if (Identity.Read(data).Id != account.Id) return null;
-                var usage = await readUsage(data, token);
-                if (token.IsCancellationRequested || !vault.Accounts.Contains(account)) return null;
-                ApplyUsage(account, data, usage);
-                return auto.Samples[account.Id];
+                await CheckUsage(account, token);
+                AutoReading sample;
+                return auto.Samples.TryGetValue(account.Id, out sample) ? sample : null;
             }
             catch (UsageThrottle ex) { auto.Throttled = DateTimeOffset.UtcNow + ex.Delay; }
-            catch (Exception)
+            catch (Exception ex)
             {
-                if (!token.IsCancellationRequested) { account.UsageError = Language.Text("Нет данных"); account.Notify(); }
+                if (!token.IsCancellationRequested)
+                {
+                    account.UsageError = ex is SignInRequiredException || ex.Message == Language.Text("Войди снова")
+                        ? Language.Text("Войди снова") : Language.Text("Нет данных");
+                    account.Notify();
+                }
             }
-            finally { if (data != null) Array.Clear(data, 0, data.Length); }
             return null;
         }
         bool CanMonitor()
@@ -441,7 +541,7 @@ namespace CodexSwitch
         }
         async Task Monitor()
         {
-            if (monitoring || (usageRefreshing && (forceRefresh || refreshOnEnable)) || !CanMonitor()) return;
+            if (monitoring || renewal != null || (usageRefreshing && (forceRefresh || refreshOnEnable)) || !CanMonitor()) return;
             if (refreshOnEnable) { refreshOnEnable = false; await RefreshUsage(true, true); return; }
             if (DateTimeOffset.UtcNow < auto.Due) return;
             monitoring = true;
@@ -453,6 +553,11 @@ namespace CodexSwitch
                 if (observed != null && observed != current) { CancelAuto(); observed = current; return; }
                 observed = current;
                 var source = vault.Accounts.FirstOrDefault(x => x.Id == current);
+                if (source == null && current != null)
+                {
+                    SyncCore(true);
+                    source = vault.Accounts.FirstOrDefault(x => x.Id == current);
+                }
                 if (source == null) { auto.Schedule(null, DateTimeOffset.UtcNow); return; }
                 AutoReading active;
                 if (!auto.Samples.TryGetValue(current, out active) || active == null || !active.Fresh(DateTimeOffset.UtcNow) ||
@@ -462,17 +567,30 @@ namespace CodexSwitch
                 auto.Schedule(active, DateTimeOffset.UtcNow);
                 if (active == null) return;
                 if (active.Exhausted) auto.Initial = false;
-                if (!active.Exhausted) { auto.Notified = false; blocked = null; if (!auto.Initial) return; }
+                if (!active.Exhausted) { auto.Notified = false; if (!auto.Initial) return; }
                 var runtime = autoRuntime ?? installation;
-                if (blocked == current || !auto.Ready(generation, DateTimeOffset.UtcNow) || !runtime.Running()) return;
+                if (!auto.Ready(generation, DateTimeOffset.UtcNow) || !runtime.Running()) return;
                 var ids = vault.Accounts.Select(a => a.Id).ToArray();
+                if (active.Exhausted)
+                {
+                    // A reset or expired cache entry must not hide a usable backup until the next full refresh.
+                    foreach (var other in vault.Accounts.Where(a => a.Id != current).ToArray())
+                    {
+                        AutoReading cached;
+                        if (auto.Samples.TryGetValue(other.Id, out cached) && cached != null && cached.Fresh(DateTimeOffset.UtcNow)) continue;
+                        if (auto.Ranked(ids, current, DateTimeOffset.UtcNow).Any()) break;
+                        await Probe(other, probing.Token);
+                        if (!CanMonitor() || !auto.Ready(generation, DateTimeOffset.UtcNow) || vault.CurrentId() != current) return;
+                    }
+                }
                 var candidates = auto.Ranked(ids, current, DateTimeOffset.UtcNow).ToArray();
                 foreach (var sample in candidates)
                 {
                     if (sample.Id == current) { auto.Initial = false; return; }
                     var target = vault.Accounts.FirstOrDefault(a => a.Id == sample.Id);
                     if (target == null) continue;
-                    var fresh = await Probe(target, probing.Token);
+                    var fresh = DateTimeOffset.UtcNow - sample.Checked < TimeSpan.FromSeconds(3)
+                        ? sample : await Probe(target, probing.Token);
                     if (!CanMonitor() || !auto.Ready(generation, DateTimeOffset.UtcNow) || vault.CurrentId() != current || !runtime.Running()) return;
                     if (fresh == null || fresh.Exhausted || fresh.Expiry <= DateTimeOffset.UtcNow) continue;
                     if (!active.Exhausted && auto.Ranked(ids, current, DateTimeOffset.UtcNow).FirstOrDefault() != fresh) continue;
@@ -480,7 +598,7 @@ namespace CodexSwitch
                     busy = true; Enable();
                     try
                     {
-                        await new Switcher(vault, runtime, autoVerifier ?? new OfficialAuthVerifier(installation.Cli, vault.Root)).Select(target.Id, false, () =>
+                        await new Switcher(vault, runtime, autoVerifier ?? recentUsage.WithFallback(installation.Cli, vault.Root, VerifyUsage)).Select(target.Id, false, () =>
                         {
                             var now = DateTimeOffset.UtcNow;
                             if (!preferences.AutoSwitch || !auto.Ready(generation, now) || vault.CurrentId() != current ||
@@ -498,7 +616,15 @@ namespace CodexSwitch
                         return;
                     }
                     catch (SignInRequiredException) { auto.Samples.Remove(target.Id); }
-                    catch (Exception) { if (committed) blocked = current; return; }
+                    catch (OperationCanceledException) { return; }
+                    catch (Exception ex)
+                    {
+                        vault.Checkpoint("auto_switch_error_" + ex.GetType().Name);
+                        auto.Samples.Remove(target.Id);
+                        if (!committed) continue;
+                        auto.Schedule(null, DateTimeOffset.UtcNow);
+                        return;
+                    }
                     finally { busy = false; Enable(); try { SyncCore(false); } catch { } }
                 }
                 if (active.Exhausted && !auto.Notified && ids.All(id => auto.Samples.ContainsKey(id) && auto.Samples[id] != null && auto.Samples[id].Fresh(DateTimeOffset.UtcNow)))
@@ -525,25 +651,21 @@ namespace CodexSwitch
                 var list = preferences.AutoSwitch ? vault.Accounts.OrderBy(a => a.Active).ToArray() : vault.Accounts.ToArray();
                 foreach (var account in list)
                 {
-                    if (preferences.AutoSwitch && (busy || DateTimeOffset.UtcNow < auto.Throttled)) break;
+                    if (busy || DateTimeOffset.UtcNow < auto.Throttled) break;
                     if (preferences.AutoSwitch && account.Active && !force) continue;
-                    byte[] credentials = null;
                     try
                     {
-                        credentials = vault.Load(account.Id);
-                        var usage = await readUsage(credentials, token);
-                        if (token.IsCancellationRequested) break;
+                        await CheckUsage(account, token);
+                        if (token.IsCancellationRequested || busy) break;
                         if (!vault.Accounts.Contains(account)) continue;
-                        if (preferences.AutoSwitch && busy) break;
-                        ApplyUsage(account, credentials, usage);
-                        if (preferences.AutoSwitch && auto.Notified && auto.Samples[account.Id] != null && !auto.Samples[account.Id].Exhausted)
+                        if (preferences.AutoSwitch && auto.Notified && auto.Samples.ContainsKey(account.Id) && auto.Samples[account.Id] != null && !auto.Samples[account.Id].Exhausted)
                             auto.Due = DateTimeOffset.UtcNow;
                     }
                     catch (UsageThrottle ex) { auto.Samples.Remove(account.Id); auto.Throttled = DateTimeOffset.UtcNow + ex.Delay; account.AvailableResets = null; account.UsageError = Language.Text("Нет данных"); account.Notify(); }
                     catch (OperationCanceledException) { if (token.IsCancellationRequested) break; auto.Samples.Remove(account.Id); account.AvailableResets = null; account.UsageError = Language.Text("Нет связи"); account.Notify(); }
-                    catch (InvalidOperationException ex) { auto.Samples.Remove(account.Id); account.AvailableResets = null; account.UsageError = ex.Message == Language.Text("Войди снова") ? ex.Message : Language.Text("Нет данных"); account.Notify(); }
+                    catch (InvalidOperationException ex) { auto.Samples.Remove(account.Id); account.AvailableResets = null; account.UsageError = ex is SignInRequiredException || ex.Message == Language.Text("Войди снова") ? Language.Text("Войди снова") : Language.Text("Нет данных"); account.Notify(); }
                     catch (Exception ex) { auto.Samples.Remove(account.Id); account.AvailableResets = null; account.UsageError = Language.Text("Нет связи"); account.Notify(); vault.Checkpoint("usage_error_" + ex.GetType().Name); }
-                    finally { if (credentials != null) Array.Clear(credentials, 0, credentials.Length); }
+
                 }
             }
             finally
@@ -963,10 +1085,14 @@ namespace CodexSwitch
             }
             else if (decision != null) { var pending = decision; decision = null; Dismiss(); pending.TrySetResult(true); }
         }
+        bool requireLive;
         async Task<bool> Confirm(string title, string body)
         {
+            if (decision != null || busy) return false;
+            CancelAuto();
             var result = new TaskCompletionSource<bool>(); decision = result;
-            Open("confirm", title, body, Language.Text("Перезапустить"));
+            requireLive = LiveSwitch.Available(vault.AuthPath);
+            Open("confirm", title, requireLive ? Language.Text("Окно и текущий чат останутся открыты. Дождись завершения задач.") : body, Language.Text(requireLive ? "Переключить" : "Перезапустить"));
             return await result.Task;
         }
         async Task Select(Account account)
@@ -991,14 +1117,15 @@ namespace CodexSwitch
             CancelAuto();
             Exception failure = null;
             busy = true; Enable();
-            Open("switching", Language.Text("Переключение…"), Language.Text("Codex закроется и откроется с выбранным аккаунтом."), "");
+            Open("switching", Language.Text("Переключение…"), Language.Text(requireLive ? "Проверяем выбранный аккаунт…" : "Codex закроется и откроется с выбранным аккаунтом."), "");
             Button("DialogAccept").Visibility = Visibility.Collapsed;
             Button("DialogCancel").Visibility = Visibility.Collapsed;
             try
             {
-                installation = await Installation.Find();
+                if (renewal != null && (restore || renewingId == id || renewingId == vault.CurrentId())) { try { await renewal; } catch { } }
+                if (!requireLive || installation == null || !File.Exists(installation.Cli)) installation = await Installation.Find();
                 installation.Trace = vault.Checkpoint;
-                await new Switcher(vault, installation, new OfficialAuthVerifier(installation.Cli, vault.Root)).Select(id, restore);
+                await new Switcher(vault, installation, requireLive ? recentUsage.WithFallback(installation.Cli, vault.Root, VerifyUsage) : new OfficialAuthVerifier(installation.Cli, vault.Root)).Select(id, restore, null, requireLive);
             }
             catch (Exception ex) { failure = ex; Report(ex); }
             finally { busy = false; Dismiss(); try { SyncCore(false); } catch { } Enable(); }

@@ -1,4 +1,4 @@
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:CodexSwitch;assembly=Codex Switch" Title="Codex Switch" Width="620" Height="730" MinWidth="620" MinHeight="730" MaxWidth="620" MaxHeight="730" WindowStartupLocation="CenterScreen" Background="Transparent" AllowsTransparency="True" Foreground="{DynamicResource Theme.Text}" FontFamily="SF Pro Text, Segoe UI" FontSize="14" WindowStyle="None" ResizeMode="CanMinimize">
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:CodexSwitch;assembly=Codex Switch" Title="Codex Switch" Width="600" Height="710" MinWidth="600" MinHeight="710" MaxWidth="600" MaxHeight="710" WindowStartupLocation="CenterScreen" Background="Transparent" AllowsTransparency="True" Foreground="{DynamicResource Theme.Text}" FontFamily="SF Pro Text, Segoe UI" FontSize="14" WindowStyle="None" ResizeMode="CanMinimize">
   <Window.Resources>
     <Style x:Key="PlanText" TargetType="local:OpticalText">
       <Setter Property="Foreground" Value="{DynamicResource Theme.Free}"/>
@@ -237,7 +237,7 @@
       </Border>
     </DataTemplate>
   </Window.Resources>
-  <Border x:Name="WindowFrame" Margin="10" CornerRadius="30" Background="{DynamicResource Theme.Background}" TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType" UseLayoutRounding="True">
+  <Border x:Name="WindowFrame" Margin="0" CornerRadius="30" Background="{DynamicResource Theme.Background}" TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType" UseLayoutRounding="True">
     <Grid>
       <Grid.RowDefinitions><RowDefinition Height="60"/><RowDefinition Height="*"/></Grid.RowDefinitions>
       <Grid x:Name="TitleBar" Background="Transparent" Margin="24,8,18,0">

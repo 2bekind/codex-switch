@@ -22,6 +22,58 @@ namespace CodexSwitch
         public SignInRequiredException() : base(Language.Text("Этот вход больше не действует. Нажми «Добавить» и войди заново именно в нужный аккаунт. Текущий Codex не закрыт.")) { }
     }
 
+    // A successful authenticated usage response is reusable only for the exact same credentials.
+    // Store just the digest in memory. Never reuse persisted quota data as sign-in proof.
+    public sealed class RecentUsage
+    {
+        readonly System.Collections.Generic.Dictionary<string,DateTimeOffset> checks =
+            new System.Collections.Generic.Dictionary<string,DateTimeOffset>();
+        static string Digest(byte[] bytes)
+        {
+            using (var hash = System.Security.Cryptography.SHA256.Create())
+                return Convert.ToBase64String(hash.ComputeHash(bytes));
+        }
+        public void Remember(byte[] bytes) { Remember(bytes, DateTimeOffset.UtcNow); }
+        internal void Remember(byte[] bytes, DateTimeOffset at)
+        {
+            if (checks.Count >= 128) checks.Clear();
+            checks[Digest(bytes)] = at;
+        }
+        public void Forget(byte[] bytes) { checks.Remove(Digest(bytes)); }
+        public IAuthVerifier WithFallback(string cli, string root, Func<byte[],Task> probe)
+        {
+            return new Checked(this, new OfficialAuthVerifier(cli, root), probe);
+        }
+        sealed class Checked : IAuthVerifier
+        {
+            readonly RecentUsage cache;
+            readonly IAuthVerifier fallback;
+            readonly Func<byte[],Task> probe;
+            public Checked(RecentUsage cache, IAuthVerifier fallback, Func<byte[],Task> probe)
+            { this.cache = cache; this.fallback = fallback; this.probe = probe; }
+            public async Task<byte[]> Verify(byte[] credentials)
+            {
+                DateTimeOffset at;
+                var now = DateTimeOffset.UtcNow;
+                if (!OfficialAuthVerifier.Expiring(credentials, now.AddMinutes(1)))
+                {
+                    if (cache.checks.TryGetValue(Digest(credentials), out at) && now >= at && now - at <= TimeSpan.FromMinutes(5))
+                        return (byte[])credentials.Clone();
+                    try
+                    {
+                        await probe(credentials);
+                        cache.Remember(credentials);
+                        return (byte[])credentials.Clone();
+                    }
+                    catch (SignInRequiredException) { }
+                }
+                var verified = await fallback.Verify(credentials);
+                cache.Remember(verified);
+                return verified;
+            }
+        }
+    }
+
     public sealed class OfficialAuthVerifier : IAuthVerifier
     {
         readonly string cli, root;
@@ -102,6 +154,22 @@ namespace CodexSwitch
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }
+        }
+        public static bool Expiring(byte[] credentials, DateTimeOffset by)
+        {
+            // The unsigned expiry is a scheduling hint only. Codex verifies the actual sign-in.
+            try
+            {
+                var doc = Identity.Map(Identity.Json.DeserializeObject(Encoding.UTF8.GetString(credentials).TrimStart('\uFEFF')));
+                var token = Identity.Text(Identity.Map(doc["tokens"]), "access_token");
+                var parts = token.Split('.');
+                if (parts.Length != 3) return false;
+                string body = parts[1].Replace('-', '+').Replace('_', '/');
+                body = body.PadRight((body.Length + 3) / 4 * 4, '=');
+                var claims = Identity.Map(Identity.Json.DeserializeObject(Encoding.UTF8.GetString(Convert.FromBase64String(body))));
+                return Convert.ToInt64(claims["exp"]) <= by.ToUnixTimeSeconds();
+            }
+            catch { return false; }
         }
         public static bool Revoked(string value)
         {

@@ -99,7 +99,7 @@ namespace CodexSwitch
             Check(!state.Ranked(state.Samples.Keys, "A", now.AddMinutes(6)).Any(), "stale readings are excluded");
             Check(AutoReading.Read(new Account(), Snapshot(100, 0, false), now) == null && AutoReading.Read(new Account(), null, now) == null, "inconsistent or absent data is inconclusive");
             state.Schedule(null, now); state.Schedule(null, now);
-            Check(state.Due == now.AddSeconds(60), "network errors back off");
+            Check(state.Due == now.AddSeconds(16), "network errors back off");
             state.Throttled = now + new UsageThrottle(TimeSpan.FromSeconds(180)).Delay;
             Check(!state.Ready(0, now.AddMinutes(2)) && state.Ready(0, now.AddMinutes(3)), "server retry delay overrides normal polling");
             state.Throttled = DateTimeOffset.MinValue;
@@ -156,9 +156,97 @@ namespace CodexSwitch
             prefs.Notifications = false;
         }
 
+        static async Task TestAutoRetry(string root)
+        {
+            var store = new Vault(Path.Combine(root,"vault"),Path.Combine(root,"profile","auth.json"));
+            Vault.AtomicWrite(store.AuthPath,Tests.Auth("a","user","a"));
+            var a = store.Capture(true);
+            var b = store.Save(Tests.Auth("b","user","b"),"Other");
+            var prefs = new Preferences(Path.Combine(root,"preferences"),@"Software\CodexSwitchFixture") { Notifications=false, AutoSwitch=true };
+            var runtime = new FakeRuntime { CannotStop=true };
+            var ui = new Controller(Program.LoadWindow(),prefs,(bytes,token) => {
+                bool empty = Identity.Read(bytes).Id == a.Id;
+                return Task.FromResult(Snapshot(empty ? 100 : 10,20,empty));
+            },runtime,new SelectiveVerifier());
+            ui.vault=store;
+            ui.installation=new Installation();
+            ui.loading=false;
+            ui.SyncCore(false);
+            ui.auto.Due=DateTimeOffset.MinValue;
+            await ui.Monitor();
+            Check(runtime.Stops == 1 && store.CurrentId() == a.Id, "temporary runtime failure keeps current account");
+            runtime.CannotStop=false;
+            ui.auto.Due=DateTimeOffset.MinValue;
+            await ui.Monitor();
+            Check(runtime.Starts == 1 && store.CurrentId() == b.Id, "automatic retry succeeds without toggling automation");
+        }
+
+        static async Task TestRenewal(string root)
+        {
+            var store = new Vault(Path.Combine(root,"vault"),Path.Combine(root,"profile","auth.json"));
+            var old = Tests.Auth("active","user","old");
+            var fresh = Tests.Auth("active","user","renewed");
+            Vault.AtomicWrite(store.AuthPath,old);
+            var active = store.Capture(true);
+            var other = store.Save(Tests.Auth("other","user","old"),"Other");
+            var prefs = new Preferences(Path.Combine(root,"preferences"),@"Software\CodexSwitchFixture") { Notifications = false };
+            var verifier = new FakeAuthVerifier { Result = fresh };
+            var runtime = new FakeRuntime();
+            var ui = new Controller(Program.LoadWindow(),prefs,(bytes,token) => {
+                if (System.Text.Encoding.UTF8.GetString(bytes).Contains("TEST_ACCESS_old"))
+                    throw new InvalidOperationException(Language.Text("Войди снова"));
+                return Task.FromResult(Snapshot(20,30,false));
+            },runtime,verifier);
+            ui.vault=store;
+            ui.installation=new Installation();
+            ui.loading=false;
+            ui.SyncCore(false);
+            await ui.CheckUsage(active,CancellationToken.None);
+            Check(store.Load(active.Id).SequenceEqual(fresh) && File.ReadAllBytes(store.AuthPath).SequenceEqual(fresh) &&
+                active.UsageError == null && runtime.Stops == 0 && ui.modal == null, "active 401 renews quietly and retries usage");
+            verifier.Result=Tests.Auth("other","user","renewed");
+            await ui.CheckUsage(other,CancellationToken.None);
+            Check(store.Load(other.Id).SequenceEqual(verifier.Result) && File.ReadAllBytes(store.AuthPath).SequenceEqual(fresh)
+                && verifier.Calls == 2, "inactive renewal does not replace active credentials");
+            store.Save(Tests.Auth("other","user","old"),null);
+            verifier.Reject=true;
+            await ui.RefreshUsage(true);
+            await ui.RefreshUsage(true);
+            Check(store.Accounts.Count == 2 && store.CurrentId() == active.Id && verifier.Calls == 3 &&
+                ui.modal == null && other.UsageError == Language.Text("Войди снова"), "revoked sign-in retained without repeated refresh or modal");
+            verifier.Reject=false;
+            var expired=System.Text.Encoding.UTF8.GetBytes(System.Text.Encoding.UTF8.GetString(old).Replace("TEST_ACCESS_old","e30.eyJleHAiOjF9.sig"));
+            Check(OfficialAuthVerifier.Expiring(expired,DateTimeOffset.UtcNow) && !OfficialAuthVerifier.Expiring(old,DateTimeOffset.UtcNow),
+                "expiry hint accepts expired JWT and ignores opaque credentials");
+        }
+
         static async Task RunFixture(string root)
         {
             TestPolicy();
+            Check(LiveSwitch.DesktopAlias("OpenAI.Codex_test!App") == Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                @"Microsoft\WindowsApps\OpenAI.Codex_test\chatgpt-desktop.exe"), "desktop uses the package alias");
+            Check(LiveSwitch.Desktop("OpenAI.Codex_missing!App", "codex.exe") == null,
+                "missing alias falls back to Store activation");
+            Check(LiveSwitch.DesktopAlias("OpenAI.Codex_test!Skydive") == null, "reject unrelated app entry point");
+            var proof = new RecentUsage();
+            var dataA = Tests.Auth("a","user","a");
+            int requests = 0;
+            var fast = proof.WithFallback(null,null, bytes => { requests++; return Task.FromResult(true); });
+            proof.Remember(dataA,DateTimeOffset.UtcNow.AddSeconds(-23));
+            var selected = await fast.Verify(dataA);
+            Check(requests == 0 && selected.SequenceEqual(dataA) && selected != dataA, "23-second old successful check skips server startup");
+            await fast.Verify(Tests.Auth("a","user","other"));
+            Check(requests == 1, "changed credentials require fresh verification");
+            proof.Remember(dataA,DateTimeOffset.UtcNow.AddMinutes(-6));
+            await fast.Verify(dataA);
+            await fast.Verify(dataA);
+            Check(requests == 2, "stale proof rechecked once and reused");
+            proof.Forget(dataA);
+            await fast.Verify(dataA);
+            Check(requests == 3, "unauthorized responses invalidate recent proof");
+            await TestRenewal(Path.Combine(root,"renewal"));
+            await TestAutoRetry(Path.Combine(root,"retry"));
             Directory.CreateDirectory(root);
             var prefs = new Preferences(Path.Combine(root, "prefs.json"), @"Software\CodexSwitchFixture") { Notifications = false };
             var store = new Vault(Path.Combine(root, "vault"), Path.Combine(root, "home", "auth.json"));
@@ -204,10 +292,11 @@ namespace CodexSwitch
             controller.settingsView.AutoChanged(true);
             controller.Accept();
             Check(Identity.Json.Deserialize<Preferences>(File.ReadAllText(Path.Combine(root, "prefs.json"))).AutoSwitch && !controller.auto.Initial, "enabled preference saved and best active retained");
+            controller.auto.Samples.Remove(second.Id);
             watch.Start();
             empty = true;
             while (runtime.Starts == 0 && watch.ElapsedMilliseconds < 17000) await Task.Delay(50);
-            Check(!controller.window.IsVisible && detected >= 11000 && detected < 16000 && store.CurrentId() == second.Id && runtime.Starts == 1 && verifier.Calls == 1, "hidden WPF window switches via verified runtime");
+            Check(!controller.window.IsVisible && detected >= 4500 && detected < 9000 && store.CurrentId() == second.Id && runtime.Starts == 1 && verifier.Calls == 1, "hidden WPF window rechecks missing backup and switches via verified runtime");
             Console.WriteLine("Simulated exhaustion to active probe: " + detected + " ms; switch observed: " + watch.ElapsedMilliseconds + " ms");
             controller.auto.Due = DateTimeOffset.MinValue;
             controller.auto.Samples.Remove(second.Id);

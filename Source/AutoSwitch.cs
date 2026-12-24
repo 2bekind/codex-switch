@@ -55,7 +55,7 @@ namespace CodexSwitch
         public void Reset(bool initial, DateTimeOffset now)
         {
             Generation++; Initial = initial; Notified = false; errors = 0;
-            Due = initial ? now : now.AddSeconds(60);
+            Due = initial ? now : now.AddSeconds(5);
         }
         public bool Ready(int generation, DateTimeOffset now)
         {
@@ -64,12 +64,12 @@ namespace CodexSwitch
         }
         public void Restart(DateTimeOffset now)
         {
-            attempts.Enqueue(now); Initial = false; Due = now.AddSeconds(60);
+            attempts.Enqueue(now); Initial = false; Due = now.AddSeconds(5);
         }
         public void Schedule(AutoReading reading, DateTimeOffset now)
         {
             errors = reading == null ? Math.Min(errors + 1, 5) : 0;
-            var seconds = reading == null ? Math.Min(300, 15 << errors) : reading.Exhausted ? 60 : reading.Remaining <= 5 ? 12 : reading.Remaining <= 20 ? 30 : 60;
+            var seconds = reading == null ? Math.Min(120, 4 << errors) : reading.Exhausted ? 10 : reading.Remaining <= 5 ? 5 : reading.Remaining <= 20 ? 12 : 30;
             Due = now.AddSeconds(seconds);
         }
         public IEnumerable<AutoReading> Ranked(IEnumerable<string> ids, string current, DateTimeOffset now)

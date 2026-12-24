@@ -8,6 +8,8 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -90,6 +92,21 @@ namespace CodexSwitch
             int revision;
             public bool Light { get; private set; }
             public bool Animating { get { return cover.Source != null; } }
+            [DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int x, int y, int right, int bottom, int dx, int dy);
+            [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr region);
+            [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
+            void RoundWindow()
+            {
+                var source = PresentationSource.FromVisual(window) as HwndSource;
+                if (source == null || source.CompositionTarget == null || window.WindowState == WindowState.Minimized) return;
+                var scale = source.CompositionTarget.TransformToDevice;
+                int w = (int)Math.Round(window.ActualWidth * scale.M11);
+                int h = (int)Math.Round(window.ActualHeight * scale.M22);
+                if (w <= 0 || h <= 0) return;
+                // Clip the native surface too, including the compositor background outside the WPF frame.
+                var region = CreateRoundRectRgn(0, 0, w + 1, h + 1, (int)Math.Round(60 * scale.M11), (int)Math.Round(60 * scale.M22));
+                if (region != IntPtr.Zero && SetWindowRgn(source.Handle, region, true) == 0) DeleteObject(region);
+            }
             public Session(Window window)
             {
                 this.window = window;
@@ -114,6 +131,10 @@ namespace CodexSwitch
                 frame.SizeChanged += (s, e) => mask();
                 host.SizeChanged += (s, e) => mask();
                 host.LayoutUpdated += (s, e) => mask();
+                window.Loaded += (s, e) => RoundWindow();
+                window.SizeChanged += (s, e) => RoundWindow();
+                window.StateChanged += (s, e) => RoundWindow();
+                window.DpiChanged += (s, e) => window.Dispatcher.BeginInvoke(new Action(RoundWindow));
                 button = (Button)window.FindName("ThemeToggle");
                 button.Click += (s, e) => Toggle(window);
                 Language.Changed += LanguageChanged;

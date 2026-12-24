@@ -7,7 +7,7 @@
 
 set -euo pipefail
 cd "$(dirname "$0")"
-version="1.15.0"
+version="1.15.1"
 mkdir -p build/arm64 build/x86_64 dist
 sdk="$(xcrun --sdk macosx --show-sdk-path)"
 for arch in arm64 x86_64; do

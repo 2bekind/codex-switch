@@ -554,7 +554,7 @@ namespace CodexSwitch
         readonly IAuthVerifier verifier;
         public Switcher(Vault vault, IRuntime runtime) : this(vault, runtime, null) { }
         public Switcher(Vault vault, IRuntime runtime, IAuthVerifier verifier) { this.vault = vault; this.runtime = runtime; this.verifier = verifier; }
-        public async Task Select(string id, bool restore, Func<bool> commit = null)
+        public async Task Select(string id, bool restore, Func<bool> commit = null, bool requireLive = false)
         {
             var target = restore ? vault.Recovery() : vault.Load(id);
             byte[] previous = null;
@@ -576,6 +576,8 @@ namespace CodexSwitch
                     vault.Checkpoint("target_auth_check_passed");
                 }
                 if (commit != null && (!runtime.Running() || !commit())) throw new OperationCanceledException();
+                if (runtime is Installation && File.Exists(vault.AuthPath) && await LiveSwitch.Apply(vault, target, restore)) return;
+                if (requireLive) throw new InvalidOperationException(Language.Text("Связь с Codex потеряна. Повтори переключение."));
                 if (!restore && File.Exists(vault.AuthPath))
                 {
                     var earlyBackup = LocalFiles.ReadBytes(vault.AuthPath);
@@ -677,7 +679,7 @@ namespace CodexSwitch
         [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int id);
         [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)] static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder name, ref int size);
         [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
-        static string ProcessPath(Process process)
+        internal static string ProcessPath(Process process)
         {
             var handle = OpenProcess(0x1000, false, process.Id);
             if (handle == IntPtr.Zero) throw new Win32Exception();
@@ -784,6 +786,23 @@ namespace CodexSwitch
         public async Task Start()
         {
             Log("codex_activation_started");
+            if (!Running() && File.Exists(Cli) && String.Equals(Cli, Path.Combine(Path.GetDirectoryName(Exe), "resources", "codex.exe"), StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    var launch = LiveSwitch.Desktop(AppId, Cli);
+                    if (launch != null)
+                    using (var desktop = Process.Start(launch))
+                    {
+                        for (int i = 0; i < 30 && !desktop.HasExited; i++)
+                        {
+                            await Task.Delay(100);
+                            if (Running() && i >= 4) { Log("live_desktop_started"); return; }
+                        }
+                    }
+                }
+                catch (Win32Exception) { Log("live_start_unavailable"); }
+            }
             var activation = (IActivationManager)new ActivationManager();
             try
             {

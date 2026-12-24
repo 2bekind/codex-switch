@@ -51,7 +51,7 @@ if ($MonitorTests) {
     if (!$OutputDirectory) { throw 'Monitor tests require an isolated output directory' }
     $arguments += (Join-Path $sourceRoot 'Tests.cs'), (Join-Path $sourceRoot 'MonitorTests.cs')
 }
-$arguments += (Join-Path $sourceRoot 'Feedback.cs')
+$arguments += (Join-Path $sourceRoot 'Feedback.cs'), (Join-Path $sourceRoot 'LiveSwitch.cs')
 if ($MonitorTests) { $arguments += '/define:MONITOR' }
 & $compilerPath @arguments
 if ($LASTEXITCODE -ne 0) { throw 'Build failed' }

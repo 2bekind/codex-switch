@@ -13,7 +13,7 @@ $compilerPath = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.
 $arguments = @('/nologo', '/target:exe', ('/platform:' + $Architecture), '/codepage:65001')
 $arguments += '/out:' + $testExe
 foreach ($assembly in @('System.dll', 'System.Core.dll', 'System.Security.dll', 'System.Management.dll', 'System.Web.Extensions.dll', 'System.Net.Http.dll', 'System.Drawing.dll')) { $arguments += '/reference:' + $assembly }
-$arguments += (Join-Path $PSScriptRoot 'AuthVerifier.cs'), (Join-Path $PSScriptRoot 'Language.cs'), (Join-Path $PSScriptRoot 'Core.cs'), (Join-Path $PSScriptRoot 'ProfileService.cs'), (Join-Path $PSScriptRoot 'AutoSwitch.cs'), (Join-Path $PSScriptRoot 'Preferences.cs'), (Join-Path $PSScriptRoot 'WindowsNotifications.cs'), (Join-Path $PSScriptRoot 'Tests.cs')
+$arguments += (Join-Path $PSScriptRoot 'AuthVerifier.cs'), (Join-Path $PSScriptRoot 'Language.cs'), (Join-Path $PSScriptRoot 'Core.cs'), (Join-Path $PSScriptRoot 'LiveSwitch.cs'), (Join-Path $PSScriptRoot 'ProfileService.cs'), (Join-Path $PSScriptRoot 'AutoSwitch.cs'), (Join-Path $PSScriptRoot 'Preferences.cs'), (Join-Path $PSScriptRoot 'WindowsNotifications.cs'), (Join-Path $PSScriptRoot 'Tests.cs')
 & $compilerPath @arguments
 if ($LASTEXITCODE -ne 0) { throw 'Test build failed' }
 & $testExe (Join-Path $testRoot 'data')
@@ -27,7 +27,7 @@ $regressionExe = Join-Path $testRoot 'ProcessRegression.exe'
 $regressionArgs = @('/nologo', '/target:exe', ('/platform:' + $Architecture), '/codepage:65001')
 $regressionArgs += '/out:' + $regressionExe
 foreach ($assembly in @('System.dll', 'System.Core.dll', 'System.Security.dll', 'System.Management.dll', 'System.Web.Extensions.dll')) { $regressionArgs += '/reference:' + $assembly }
-$regressionArgs += (Join-Path $PSScriptRoot 'Standalone.cs'), (Join-Path $PSScriptRoot 'AuthVerifier.cs'), (Join-Path $PSScriptRoot 'Language.cs'), (Join-Path $PSScriptRoot 'Core.cs'), (Join-Path $PSScriptRoot 'ProcessRegression.cs')
+$regressionArgs += (Join-Path $PSScriptRoot 'Standalone.cs'), (Join-Path $PSScriptRoot 'AuthVerifier.cs'), (Join-Path $PSScriptRoot 'Language.cs'), (Join-Path $PSScriptRoot 'Core.cs'), (Join-Path $PSScriptRoot 'LiveSwitch.cs'), (Join-Path $PSScriptRoot 'ProcessRegression.cs')
 & $compilerPath @regressionArgs
 if ($LASTEXITCODE -ne 0) { throw 'Process regression build failed' }
 & $regressionExe $fixtureRoot
@@ -37,7 +37,7 @@ $authFixture = Join-Path $testRoot 'AuthFixture.exe'
 if ($LASTEXITCODE -ne 0) { throw 'Auth fixture build failed' }
 $protocolArgs = @('/nologo', '/target:exe', ('/platform:' + $Architecture), '/codepage:65001', ('/out:' + (Join-Path $testRoot 'AuthProtocolTests.exe')))
 foreach ($assembly in @('System.dll', 'System.Core.dll', 'System.Security.dll', 'System.Management.dll', 'System.Web.Extensions.dll')) { $protocolArgs += '/reference:' + $assembly }
-$protocolArgs += (Join-Path $PSScriptRoot 'AuthVerifier.cs'), (Join-Path $PSScriptRoot 'Language.cs'), (Join-Path $PSScriptRoot 'Core.cs'), (Join-Path $PSScriptRoot 'AuthProtocolTests.cs')
+$protocolArgs += (Join-Path $PSScriptRoot 'AuthVerifier.cs'), (Join-Path $PSScriptRoot 'Language.cs'), (Join-Path $PSScriptRoot 'Core.cs'), (Join-Path $PSScriptRoot 'LiveSwitch.cs'), (Join-Path $PSScriptRoot 'AuthProtocolTests.cs')
 & $compilerPath @protocolArgs
 if ($LASTEXITCODE -ne 0) { throw 'Auth protocol build failed' }
 & (Join-Path $testRoot 'AuthProtocolTests.exe') $testRoot

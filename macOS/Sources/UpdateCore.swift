@@ -28,7 +28,7 @@ struct MacUpdatePackage: Codable, Equatable {
 enum MacUpdatePolicy {
     static let endpoint = URL(string: "https://api.github.com/repos/2bekind/codex-switch/releases/latest")!
     static let maximumSize: Int64 = 134217728
-    static var current: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.15.0" }
+    static var current: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.15.1" }
     struct Release: Decodable {
         let tag_name: String
         let draft: Bool
